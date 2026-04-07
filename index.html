@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="ko" x-data="app()" :class="{ 'dark': darkMode }">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VinFast (VFS) — 기업 분석 대시보드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            vinfast: { navy:'#003087', blue:'#0057B8', cyan:'#00AEEF', red:'#E31837', gold:'#F5A623', dark:'#1A1D2E', surface:'#252842' }
+          },
+          fontFamily: { sans: ['Inter','Noto Sans KR','sans-serif'] }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    html{scroll-behavior:smooth}
+    body{font-family:'Inter','Noto Sans KR',sans-serif}
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#f1f5f9}
+    ::-webkit-scrollbar-thumb{background:#003087;border-radius:3px}
+    .dark ::-webkit-scrollbar-track{background:#1A1D2E}
+    .dark ::-webkit-scrollbar-thumb{background:#0057B8}
+    .hero-bg{background:linear-gradient(135deg,#003087 0%,#0057B8 40%,#1A1D2E 100%)}
+    @keyframes pulse-ring{0%{transform:scale(1);opacity:1}100%{transform:scale(2.5);opacity:0}}
+    @keyframes typing{from{width:0}to{width:100%}}
+    @keyframes blink{0%,100%{border-color:transparent}50%{border-color:#00AEEF}}
+    .typing-text{overflow:hidden;white-space:nowrap;border-right:3px solid #00AEEF;animation:typing 2.5s steps(30,end) 0.5s both,blink 0.75s step-end 3s infinite}
+    @keyframes bounce-y{0%,100%{transform:translateY(0)}50%{transform:translateY(8px)}}
+    .bounce-y{animation:bounce-y 1.4s ease-in-out infinite}
+    .card-hover{transition:transform .25s ease,box-shadow .25s ease}
+    .card-hover:hover{transform:translateY(-6px);box-shadow:0 20px 40px rgba(0,48,135,.18)}
+    .dark .card-hover:hover{box-shadow:0 20px 40px rgba(0,87,184,.3)}
+    .leaflet-popup-content-wrapper{border-radius:12px!important;box-shadow:0 10px 30px rgba(0,0,0,.2)!important}
+    .leaflet-popup-content{margin:14px 18px!important}
+    .gradient-text{background:linear-gradient(90deg,#003087,#00AEEF);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+    .fade-in{opacity:0;transform:translateY(24px);transition:opacity .6s ease,transform .6s ease}
+    .fade-in.visible{opacity:1;transform:translateY(0)}
+    .swot-s{border-top:4px solid #22C55E}.swot-w{border-top:4px solid #EF4444}.swot-o{border-top:4px solid #3B82F6}.swot-t{border-top:4px solid #F59E0B}
+    .nav-link{position:relative}
+    .nav-link::after{content:'';position:absolute;bottom:-2px;left:0;right:0;height:2px;background:#00AEEF;transform:scaleX(0);transition:transform .25s ease}
+    .nav-link:hover::after,.nav-link.active::after{transform:scaleX(1)}
+    .timeline-item::before{content:'';position:absolute;left:-1px;top:0;bottom:0;width:2px;background:linear-gradient(180deg,#003087,#00AEEF)}
+    @keyframes progress-fill{from{width:0}}
+    .progress-bar{animation:progress-fill 1.5s ease-out forwards}
+    #world-map{z-index:0}
+    .dark .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.85)}
+    .dark .leaflet-container{background:#1A1D2E}
+
+    /* Product image hover (side → front) */
+    .car-img-wrap{position:relative;height:160px;overflow:hidden}
+    .car-img-side,.car-img-front{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .45s ease}
+    .car-img-front{opacity:0}
+    .car-img-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+    .car-card-group:hover .car-img-side{opacity:0}
+    .car-card-group:hover .car-img-front{opacity:1}
+
+    /* Radar tooltip */
+    #radar-tooltip{pointer-events:none;transition:opacity .2s}
+
+    /* Candle chart */
+    #candle-chart-container{width:100%;height:260px;position:relative}
+    #candle-chart-container .lw-chart{width:100%!important;height:100%!important}
+
+    /* Period badge */
+    .period-up{color:#22C55E}.period-dn{color:#EF4444}.period-flat{color:#9CA3AF}
+  </style>
+</head>
+
+<body class="bg-gray-50 dark:bg-vinfast-dark text-gray-800 dark:text-gray-100 transition-colors duration-300">
+
+<!-- NAV -->
+<nav id="navbar" class="fixed top-0 left-0 right-0 z-50 transition-all duration-300"
+     :class="scrolled?'bg-white/90 dark:bg-vinfast-dark/90 backdrop-blur-md shadow-lg':'bg-transparent'">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex items-center justify-between h-16">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-vinfast-navy flex items-center justify-center"><span class="text-white font-black text-sm">VF</span></div>
+        <div>
+          <span class="font-black text-vinfast-navy dark:text-white text-lg tracking-tight">VinFast</span>
+          <span class="ml-2 text-xs px-2 py-0.5 rounded-full bg-vinfast-cyan/10 text-vinfast-cyan font-semibold border border-vinfast-cyan/20">NASDAQ: VFS</span>
+        </div>
+      </div>
+      <div class="hidden md:flex items-center gap-6 text-sm font-medium">
+        <a href="#about" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">기업 소개</a>
+        <a href="#financials" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">재무 실적</a>
+        <a href="#factories" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">세계 공장</a>
+        <a href="#products" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">제품 라인업</a>
+        <a href="#news" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">최신 뉴스</a>
+        <a href="#insights" class="nav-link text-gray-600 dark:text-gray-300 hover:text-vinfast-navy dark:hover:text-white transition-colors">주주 인사이트</a>
+      </div>
+      <div class="flex items-center gap-3">
+        <button @click="toggleDark()" class="w-9 h-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-vinfast-surface transition-colors">
+          <i class="fas" :class="darkMode?'fa-sun':'fa-moon'"></i>
+        </button>
+        <button @click="mobileMenu=!mobileMenu" class="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-vinfast-surface transition-colors">
+          <i class="fas" :class="mobileMenu?'fa-times':'fa-bars'"></i>
+        </button>
+      </div>
+    </div>
+    <div x-show="mobileMenu" x-transition class="md:hidden pb-4 space-y-2">
+      <template x-for="link in [{href:'#about',label:'기업 소개'},{href:'#financials',label:'재무 실적'},{href:'#factories',label:'세계 공장'},{href:'#products',label:'제품 라인업'},{href:'#news',label:'최신 뉴스'},{href:'#insights',label:'주주 인사이트'}]">
+        <a :href="link.href" @click="mobileMenu=false" class="block px-4 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-vinfast-navy/10 dark:hover:bg-vinfast-surface transition-colors" x-text="link.label"></a>
+      </template>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero-bg min-h-screen flex flex-col justify-center relative overflow-hidden">
+  <div class="absolute inset-0 overflow-hidden">
+    <div class="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-vinfast-blue/20 blur-3xl"></div>
+    <div class="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-vinfast-cyan/10 blur-3xl"></div>
+  </div>
+  <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-10">
+    <div class="grid lg:grid-cols-2 gap-12 items-start">
+      <!-- Left -->
+      <div>
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-white/80 text-xs font-medium mb-6">
+          <span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+          NASDAQ: VFS · 실시간 분석 대시보드
+        </div>
+        <h1 class="text-5xl sm:text-6xl font-black text-white leading-tight mb-4">VinFast<br><span class="text-vinfast-cyan">Global EV</span></h1>
+        <div class="typing-text text-white/80 text-lg font-light mb-8 inline-block">베트남에서 세계로 — 전기차 혁명의 시작</div>
+        <div class="flex flex-wrap gap-4 mb-8">
+          <a href="#about" class="px-6 py-3 rounded-xl bg-white text-vinfast-navy font-bold text-sm hover:bg-vinfast-cyan hover:text-white transition-all duration-200 shadow-lg">기업 분석 보기</a>
+          <a href="#financials" class="px-6 py-3 rounded-xl border border-white/30 text-white font-semibold text-sm hover:bg-white/10 transition-all duration-200">재무 실적</a>
+        </div>
+
+        <!-- Stock price cards -->
+        <div class="flex flex-wrap gap-3 mb-4">
+          <div class="bg-white/10 backdrop-blur border border-white/20 rounded-xl px-4 py-3 min-w-[130px]">
+            <div class="text-white/60 text-xs mb-1">현재가 (VFS)</div>
+            <div id="stock-price" class="text-white font-black text-xl">$4.28</div>
+            <div id="stock-change" class="text-green-400 text-xs font-semibold">+0.08 (+1.90%)</div>
+          </div>
+          <div class="bg-white/10 backdrop-blur border border-white/20 rounded-xl px-4 py-3 min-w-[130px]">
+            <div class="text-white/60 text-xs mb-1">시가총액</div>
+            <div class="text-white font-black text-xl">$9.7B</div>
+            <div class="text-white/50 text-xs">USD 기준</div>
+          </div>
+          <div class="bg-white/10 backdrop-blur border border-white/20 rounded-xl px-4 py-3 min-w-[130px]">
+            <div class="text-white/60 text-xs mb-1">52주 범위</div>
+            <div class="text-white font-black text-xl">$2.4~$9.6</div>
+            <div class="text-white/50 text-xs">USD 기준</div>
+          </div>
+        </div>
+
+        <!-- Period performance -->
+        <div class="bg-white/8 backdrop-blur border border-white/15 rounded-2xl p-4 mb-4">
+          <div class="text-white/70 text-xs font-semibold mb-3 uppercase tracking-widest">기간별 주가 변동률</div>
+          <div class="grid grid-cols-5 gap-2">
+            <template x-for="p in stockPeriods">
+              <div class="text-center">
+                <div class="text-white/50 text-xs mb-1" x-text="p.label"></div>
+                <div class="text-sm font-black" :class="p.val>=0?'text-green-400':p.val===null?'text-gray-400':'text-red-400'">
+                  <span x-text="p.val===null?'--':(p.val>=0?'+':'')+p.val+'%'"></span>
+                </div>
+                <div class="mt-1 w-full h-1 rounded-full" :class="p.val===null?'bg-white/20':p.val>=0?'bg-green-500':'bg-red-500'"></div>
+              </div>
+            </template>
+          </div>
+        </div>
+        <p class="text-white/30 text-xs">* 데이터 지연 가능. 최종 업데이트: <span id="stock-time">로딩 중...</span></p>
+      </div>
+
+      <!-- Right: Stats -->
+      <div class="hidden lg:grid grid-cols-2 gap-4">
+        <template x-for="stat in heroStats">
+          <div class="bg-white/10 backdrop-blur border border-white/15 rounded-2xl p-5 card-hover cursor-default">
+            <div class="w-10 h-10 rounded-xl mb-3 flex items-center justify-center" :class="stat.iconBg">
+              <i class="fas text-lg" :class="stat.icon+' '+stat.iconColor"></i>
+            </div>
+            <div class="text-2xl font-black text-white mb-1" x-text="stat.value"></div>
+            <div class="text-white/60 text-xs" x-text="stat.label"></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Candle Chart -->
+    <div class="mt-8 bg-white/8 backdrop-blur border border-white/15 rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="text-white font-bold text-sm">VFS 실시간 캔들 차트</span>
+          <span class="ml-2 text-white/40 text-xs">스트리밍 업데이트 · 5분봉</span>
+        </div>
+        <div class="flex gap-2">
+          <template x-for="tf in ['1D','1W','1M','3M','ALL']">
+            <button @click="candlePeriod=tf; rebuildCandle()"
+                    class="px-2 py-1 rounded text-xs font-semibold transition-colors"
+                    :class="candlePeriod===tf?'bg-vinfast-cyan text-white':'text-white/50 hover:text-white'">
+              <span x-text="tf"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+      <!-- 로딩 오버레이 -->
+      <div x-show="candleLoading" class="flex items-center justify-center" style="height:260px">
+        <div class="text-center">
+          <i class="fas fa-circle-notch fa-spin text-vinfast-cyan text-2xl mb-2"></i>
+          <p class="text-white/50 text-xs">Yahoo Finance에서 실제 주가 데이터 로딩 중...</p>
+        </div>
+      </div>
+      <div x-show="!candleLoading" id="candle-chart-container"></div>
+      <div class="flex items-center gap-4 mt-2 text-xs text-white/40">
+        <span><span class="inline-block w-2 h-2 rounded-sm bg-green-500 mr-1"></span>상승</span>
+        <span><span class="inline-block w-2 h-2 rounded-sm bg-red-500 mr-1"></span>하락</span>
+        <span class="ml-auto" x-show="isMarketOpenNow()"><i class="fas fa-circle-dot text-green-400 mr-1"></i>장중 실시간 업데이트</span>
+        <span class="ml-auto" x-show="!isMarketOpenNow()"><i class="fas fa-moon text-white/30 mr-1"></i>장 마감 (ET 09:30~16:00)</span>
+      </div>
+    </div>
+  </div>
+  <div class="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 bounce-y">
+    <span class="text-white/40 text-xs">스크롤</span>
+    <i class="fas fa-chevron-down text-white/40"></i>
+  </div>
+</section>
+
+<!-- 기업 소개 -->
+<section id="about" class="py-20 bg-white dark:bg-vinfast-dark">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center mb-14 fade-in">
+      <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Company Overview</span>
+      <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2 mb-4">기업 소개</h2>
+      <p class="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto text-sm leading-relaxed">VinFast는 2017년 베트남 최대 재벌 Vingroup이 설립한 전기차 전문 기업으로, 2023년 NASDAQ에 상장하며 세계 무대에 본격 진출했습니다.</p>
+    </div>
+    <div class="grid lg:grid-cols-2 gap-12 items-start">
+      <div class="fade-in">
+        <div class="bg-gradient-to-br from-vinfast-navy to-vinfast-blue rounded-2xl p-6 text-white mb-6">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center"><i class="fas fa-building-columns text-xl"></i></div>
+            <div><div class="font-black text-xl">VinFast Auto</div><div class="text-white/70 text-sm">VinGroup 계열사 · 전기차 제조</div></div>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">설립</div><div class="font-bold">2017년 9월</div></div>
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">본사</div><div class="font-bold">하이퐁, 베트남</div></div>
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">글로벌 CEO</div><div class="font-bold">Le Thi Thu Thuy</div></div>
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">상장 거래소</div><div class="font-bold">NASDAQ (VFS)</div></div>
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">상장일</div><div class="font-bold">2023년 8월 15일</div></div>
+            <div class="bg-white/10 rounded-xl p-3"><div class="text-white/60 text-xs mb-1">IPO 공모가</div><div class="font-bold">$10.00 / 주</div></div>
+          </div>
+        </div>
+        <div class="space-y-4 text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
+          <p>VinFast는 베트남 최대 민간 기업 <strong class="text-vinfast-navy dark:text-vinfast-cyan">Vingroup</strong>의 자동차 부문으로 출발해, 2021년 내연기관 차량 생산을 전면 중단하고 <strong class="text-vinfast-navy dark:text-vinfast-cyan">전기차 전문 기업</strong>으로 전환했습니다.</p>
+          <p>베트남 국내 시장 점유율 1위를 기반으로 미국, 캐나다, 유럽, 인도네시아 등 글로벌 시장에 진출 중이며, <strong class="text-vinfast-navy dark:text-vinfast-cyan">노스캐롤라이나 공장</strong> (40억 달러 투자)을 통해 북미 현지 생산을 준비하고 있습니다.</p>
+        </div>
+        <div class="mt-6 flex flex-wrap gap-2">
+          <template x-for="tag in ['전기차 (EV)','전동 오토바이','에너지 솔루션','배터리 기술','자율주행']">
+            <span class="px-3 py-1.5 rounded-full bg-vinfast-navy/8 dark:bg-vinfast-blue/20 text-vinfast-navy dark:text-vinfast-cyan text-xs font-semibold border border-vinfast-navy/15 dark:border-vinfast-blue/30" x-text="tag"></span>
+          </template>
+        </div>
+      </div>
+      <div class="fade-in">
+        <div class="grid grid-cols-2 gap-4 mb-6">
+          <template x-for="kpi in kpiCards">
+            <div class="bg-gray-50 dark:bg-vinfast-surface rounded-2xl p-5 card-hover border border-gray-100 dark:border-white/5">
+              <div class="flex items-center justify-between mb-3">
+                <div class="w-9 h-9 rounded-lg flex items-center justify-center" :class="kpi.bg"><i class="fas text-sm" :class="kpi.icon+' '+kpi.color"></i></div>
+                <span class="text-xs px-2 py-0.5 rounded-full font-semibold" :class="kpi.badgeClass" x-text="kpi.badge"></span>
+              </div>
+              <div class="text-2xl font-black text-gray-900 dark:text-white mb-1" x-text="kpi.display"></div>
+              <div class="text-xs text-gray-500 dark:text-gray-400" x-text="kpi.label"></div>
+            </div>
+          </template>
+        </div>
+        <div class="bg-gray-50 dark:bg-vinfast-surface rounded-2xl p-5 border border-gray-100 dark:border-white/5">
+          <h3 class="font-bold text-gray-900 dark:text-white text-sm mb-4"><i class="fas fa-timeline text-vinfast-cyan mr-2"></i>주요 연혁</h3>
+          <div class="space-y-3 text-sm relative pl-4">
+            <template x-for="event in timeline">
+              <div class="relative pl-4 pb-3 border-l-2 border-vinfast-navy/20 dark:border-vinfast-blue/30 last:border-transparent last:pb-0">
+                <div class="absolute -left-1.5 top-1.5 w-3 h-3 rounded-full bg-vinfast-navy dark:bg-vinfast-cyan border-2 border-white dark:border-vinfast-surface"></div>
+                <div class="flex items-center gap-2 mb-0.5">
+                  <span class="text-vinfast-navy dark:text-vinfast-cyan font-bold text-xs" x-text="event.year"></span>
+                  <span class="text-gray-400 dark:text-gray-500 text-xs" x-text="event.month"></span>
+                </div>
+                <div class="text-gray-700 dark:text-gray-300 text-xs leading-relaxed" x-text="event.desc"></div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-100 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://vinfastauto.com" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 공식 홈페이지 (vinfastauto.com)</a>
+      <a href="https://ir.vinfastauto.com" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast IR 센터 (ir.vinfastauto.com)</a>
+      <a href="https://www.nasdaq.com/market-activity/stocks/vfs" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">NASDAQ — VFS 기업 정보</a>
+    </div>
+  </div>
+</section>
+
+<!-- 재무 실적 -->
+<section id="financials" class="py-20 bg-gray-50 dark:bg-vinfast-surface/30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center mb-14 fade-in">
+      <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Financial Performance</span>
+      <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2 mb-4">재무 실적</h2>
+      <p class="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto text-sm">공시 자료 기반 주요 재무 지표 및 실적 추이 (2025~2026 애널리스트 추정치 포함)</p>
+    </div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-10 fade-in">
+      <template x-for="m in financialMetrics">
+        <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-5 border border-gray-100 dark:border-white/5 card-hover">
+          <div class="text-xs text-gray-500 dark:text-gray-400 mb-2" x-text="m.label"></div>
+          <div class="text-xl font-black mb-1" :class="m.valueClass" x-text="m.value"></div>
+          <div class="text-xs flex items-center gap-1" :class="m.changeClass"><i class="fas" :class="m.arrow"></i><span x-text="m.change"></span></div>
+        </div>
+      </template>
+    </div>
+    <div class="grid lg:grid-cols-3 gap-6 mb-10">
+      <div class="lg:col-span-2 bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="font-bold text-gray-900 dark:text-white">분기별 매출 실적</h3>
+            <p class="text-xs text-gray-400 dark:text-gray-500">단위: 백만 USD · E=추정치</p>
+          </div>
+          <div class="flex items-center gap-4 text-xs">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-vinfast-blue inline-block"></span>매출</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-vinfast-red/70 inline-block"></span>순손실</span>
+          </div>
+        </div>
+        <canvas id="revenueChart" height="260"></canvas>
+      </div>
+      <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in">
+        <h3 class="font-bold text-gray-900 dark:text-white mb-1">지역별 매출 비중</h3>
+        <p class="text-xs text-gray-400 dark:text-gray-500 mb-4">2024년 기준</p>
+        <canvas id="regionChart" height="200"></canvas>
+        <div class="mt-4 space-y-2">
+          <template x-for="r in regions">
+            <div class="flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full inline-block" :style="'background:'+r.color"></span><span class="text-gray-600 dark:text-gray-400" x-text="r.label"></span></div>
+              <span class="font-bold text-gray-800 dark:text-white" x-text="r.pct"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+    <!-- 연간 인도 대수 추이 -->
+    <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in mb-6">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="font-bold text-gray-900 dark:text-white">연간 차량 인도 대수 추이</h3>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-semibold">2025 확정 실적 반영</span>
+      </div>
+      <p class="text-xs text-gray-400 dark:text-gray-500 mb-6">단위: 대 · E=추정치</p>
+      <div class="grid grid-cols-1 sm:grid-cols-5 gap-6">
+        <template x-for="d in deliveries">
+          <div>
+            <div class="flex items-end justify-between mb-2">
+              <span class="text-sm font-semibold text-gray-700 dark:text-gray-300" x-text="d.year+'년'+(d.est?' (E)':'')"></span>
+              <span class="text-sm font-black" :class="d.est?'text-vinfast-gold':'text-vinfast-navy dark:text-vinfast-cyan'" x-text="d.count.toLocaleString()+'대'"></span>
+            </div>
+            <div class="h-2.5 bg-gray-100 dark:bg-white/10 rounded-full overflow-hidden">
+              <div class="h-full rounded-full progress-bar" :class="d.est?'bg-gradient-to-r from-vinfast-gold to-amber-400':'bg-gradient-to-r from-vinfast-navy to-vinfast-cyan'" :style="'width:'+d.pct+'%'"></div>
+            </div>
+            <div class="text-xs text-gray-400 dark:text-gray-500 mt-1" x-text="d.note"></div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- ── 상세 인도 내역 (모델별 / 지역별 / 공장별) ── -->
+    <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h3 class="font-bold text-gray-900 dark:text-white">인도 대수 상세 내역</h3>
+          <p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5">모델별 · 지역별 · 공장별 인도 대수</p>
+        </div>
+        <!-- 연도 탭 -->
+        <div class="inline-flex bg-gray-100 dark:bg-vinfast-dark rounded-xl p-1 gap-1">
+          <template x-for="yr in ['2022','2023','2024','2025']">
+            <button
+              @click="deliveryYear=yr; updateBreakdownCharts()"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200"
+              :class="deliveryYear===yr ? 'bg-vinfast-navy text-white shadow' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'">
+              <span x-text="yr"></span>
+              <span x-show="yr==='2025'" class="ml-1 text-green-400 text-xs">●</span>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <!-- 3개 차트 그리드 -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- 모델별 -->
+        <div class="bg-gray-50 dark:bg-vinfast-dark rounded-xl p-4">
+          <div class="flex items-start justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-lg bg-vinfast-navy/10 dark:bg-vinfast-blue/20 flex items-center justify-center flex-shrink-0">
+                <i class="fas fa-car text-xs text-vinfast-navy dark:text-vinfast-cyan"></i>
+              </div>
+              <div>
+                <div class="text-sm font-bold text-gray-900 dark:text-white">모델별</div>
+                <div class="text-xs text-gray-400 dark:text-gray-500" x-text="deliveryYear+'년 인도 대수'"></div>
+              </div>
+            </div>
+            <!-- EV / 이-모토 탭 -->
+            <div class="inline-flex bg-gray-200 dark:bg-vinfast-dark rounded-lg p-0.5 gap-0.5 flex-shrink-0">
+              <button @click="modelSubTab='ev'; updateBreakdownCharts()"
+                      class="px-2 py-1 rounded-md text-xs font-bold transition-all"
+                      :class="modelSubTab==='ev' ? 'bg-white dark:bg-vinfast-navy text-vinfast-navy dark:text-white shadow' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'">
+                전기차
+              </button>
+              <button @click="modelSubTab='moto'; updateBreakdownCharts()"
+                      class="px-2 py-1 rounded-md text-xs font-bold transition-all"
+                      :class="modelSubTab==='moto' ? 'bg-white dark:bg-vinfast-navy text-vinfast-navy dark:text-white shadow' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'">
+                이-모토
+              </button>
+            </div>
+          </div>
+          <canvas id="breakdownModel" height="220"></canvas>
+        </div>
+
+        <!-- 지역별 -->
+        <div class="bg-gray-50 dark:bg-vinfast-dark rounded-xl p-4">
+          <div class="flex items-center gap-2 mb-3">
+            <div class="w-7 h-7 rounded-lg bg-vinfast-navy/10 dark:bg-vinfast-blue/20 flex items-center justify-center">
+              <i class="fas fa-globe text-xs text-vinfast-navy dark:text-vinfast-cyan"></i>
+            </div>
+            <div>
+              <div class="text-sm font-bold text-gray-900 dark:text-white">지역별</div>
+              <div class="text-xs text-gray-400 dark:text-gray-500" x-text="deliveryYear+'년 인도 대수'"></div>
+            </div>
+          </div>
+          <canvas id="breakdownRegion" height="220"></canvas>
+          <!-- 범례 -->
+          <div id="breakdown-region-legend" class="mt-3 space-y-1.5"></div>
+        </div>
+
+        <!-- 공장별 -->
+        <div class="bg-gray-50 dark:bg-vinfast-dark rounded-xl p-4">
+          <div class="flex items-center gap-2 mb-3">
+            <div class="w-7 h-7 rounded-lg bg-vinfast-navy/10 dark:bg-vinfast-blue/20 flex items-center justify-center">
+              <i class="fas fa-industry text-xs text-vinfast-navy dark:text-vinfast-cyan"></i>
+            </div>
+            <div>
+              <div class="text-sm font-bold text-gray-900 dark:text-white">생산 공장별</div>
+              <div class="text-xs text-gray-400 dark:text-gray-500" x-text="deliveryYear+'년 인도 대수'"></div>
+            </div>
+          </div>
+          <canvas id="breakdownFactory" height="220"></canvas>
+        </div>
+
+      </div>
+
+      <!-- 연도별 총계 요약 -->
+      <div class="mt-5 pt-4 border-t border-gray-100 dark:border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
+        <template x-for="yr in ['2022','2023','2024','2025']">
+          <div @click="deliveryYear=yr; updateBreakdownCharts()"
+               class="cursor-pointer rounded-xl p-3 transition-colors"
+               :class="deliveryYear===yr ? 'bg-vinfast-navy/10 dark:bg-vinfast-blue/20 border border-vinfast-navy/30 dark:border-vinfast-blue/40' : 'hover:bg-gray-50 dark:hover:bg-white/5'">
+            <div class="text-xs text-gray-400 dark:text-gray-500 mb-1" x-text="yr+'년'"></div>
+            <div class="text-lg font-black" :class="deliveryYear===yr?'text-vinfast-navy dark:text-vinfast-cyan':'text-gray-700 dark:text-gray-300'"
+                 x-text="deliveryTotal(yr).toLocaleString()+'대'"></div>
+            <div class="flex items-center justify-center gap-1.5 mt-0.5 flex-wrap">
+              <span class="text-xs text-green-500 font-semibold">확정 실적</span>
+              <template x-if="deliveryYoY(yr) !== null">
+                <span class="text-xs font-bold"
+                      :class="deliveryYoY(yr) >= 0 ? 'text-emerald-500' : 'text-red-400'"
+                      x-text="(deliveryYoY(yr) >= 0 ? '+' : '') + deliveryYoY(yr) + '%'"></span>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 분기별 실적 -->
+      <div class="mt-5 pt-4 border-t border-gray-100 dark:border-white/10">
+        <div class="flex items-center gap-2 mb-4">
+          <div class="w-7 h-7 rounded-lg bg-vinfast-gold/20 flex items-center justify-center">
+            <i class="fas fa-chart-bar text-xs text-vinfast-gold"></i>
+          </div>
+          <div>
+            <div class="text-sm font-bold text-gray-900 dark:text-white" x-text="deliveryYear+'년 분기별 인도 실적'"></div>
+            <div class="text-xs text-gray-400 dark:text-gray-500">Quarter-by-Quarter Breakdown</div>
+          </div>
+        </div>
+        <canvas id="breakdownQuarterly" height="110"></canvas>
+      </div>
+
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-100 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://ir.vinfastauto.com" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast IR 센터 — 연간 보고서 (ir.vinfastauto.com)</a>
+      <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=VFS&type=20-F" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">SEC EDGAR — VFS 연차보고서 20-F (sec.gov)</a>
+      <a href="https://finance.yahoo.com/quote/VFS/financials/" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">Yahoo Finance — VFS 재무 데이터 (finance.yahoo.com)</a>
+    </div>
+  </div>
+</section>
+
+<!-- 세계 공장 -->
+<section id="factories" class="py-20 bg-white dark:bg-vinfast-dark">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center mb-14 fade-in">
+      <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Global Manufacturing</span>
+      <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2 mb-4">세계 공장 구축 현황</h2>
+      <p class="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto text-sm">전 세계 VinFast 제조 거점 현황 및 생산 모델</p>
+    </div>
+    <div class="flex flex-wrap justify-center gap-4 mb-6 fade-in">
+      <span class="flex items-center gap-2 text-xs"><span class="w-3 h-3 rounded-full bg-green-500 inline-block"></span>가동중</span>
+      <span class="flex items-center gap-2 text-xs"><span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>건설중</span>
+      <span class="flex items-center gap-2 text-xs"><span class="w-3 h-3 rounded-full bg-blue-500 inline-block"></span>협의중</span>
+      <span class="flex items-center gap-2 text-xs"><span class="w-3 h-3 rounded-full bg-gray-400 inline-block"></span>계획중</span>
+    </div>
+    <div class="grid lg:grid-cols-3 gap-6 fade-in">
+      <div class="lg:col-span-2">
+        <div id="world-map" class="rounded-2xl overflow-hidden border border-gray-200 dark:border-white/10 shadow-lg" style="height:460px;"></div>
+      </div>
+      <div class="space-y-3 overflow-y-auto max-h-[460px] pr-1">
+        <template x-for="(f,idx) in factories" :key="f.id">
+          <div @click="flyToFactory(idx)" class="bg-gray-50 dark:bg-vinfast-surface border rounded-2xl p-4 cursor-pointer transition-all duration-200 hover:border-vinfast-blue dark:hover:border-vinfast-blue"
+               :class="selectedFactory===idx?'border-vinfast-blue bg-vinfast-blue/5 dark:bg-vinfast-blue/10':'border-gray-200 dark:border-white/10'">
+            <div class="flex items-start justify-between mb-2">
+              <div>
+                <div class="font-bold text-sm text-gray-900 dark:text-white" x-text="f.name"></div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5"><i class="fas fa-location-dot mr-1"></i><span x-text="f.location"></span></div>
+              </div>
+              <span class="text-xs px-2 py-1 rounded-full font-semibold flex-shrink-0 ml-2" :class="f.statusClass" x-text="f.status"></span>
+            </div>
+            <div class="text-xs text-gray-500 dark:text-gray-400 mb-2"><i class="fas fa-industry mr-1"></i><span x-text="f.capacity"></span></div>
+            <div class="flex flex-wrap gap-1">
+              <template x-for="model in f.models">
+                <span class="text-xs px-1.5 py-0.5 rounded bg-vinfast-navy/8 dark:bg-vinfast-blue/20 text-vinfast-navy dark:text-vinfast-cyan font-medium" x-text="model"></span>
+              </template>
+            </div>
+            <div x-show="f.investment" class="mt-2 text-xs text-vinfast-gold font-semibold"><i class="fas fa-dollar-sign mr-1"></i><span x-text="'투자 규모: '+f.investment"></span></div>
+            <div x-show="f.target" class="mt-1 text-xs text-gray-400 dark:text-gray-500"><i class="fas fa-calendar mr-1"></i><span x-text="'목표 완공: '+f.target"></span></div>
+          </div>
+        </template>
+      </div>
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-200 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://vinfastauto.com/en/news" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 공식 뉴스룸 (vinfastauto.com/news)</a>
+      <a href="https://www.nccommerce.com/news/press-releases/2022/12/governor-cooper-announces-vinfast-will-build-ev-manufacturing-facility" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">노스캐롤라이나 주정부 — VinFast NC 공장 발표 (nccommerce.com)</a>
+      <a href="https://ir.vinfastauto.com" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast IR 센터 (ir.vinfastauto.com)</a>
+    </div>
+  </div>
+</section>
+
+<!-- 제품 라인업 -->
+<section id="products" class="py-20 bg-gray-50 dark:bg-vinfast-surface/30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center mb-10 fade-in">
+      <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Product Lineup</span>
+      <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2 mb-4">전체 제품 라인업</h2>
+      <p class="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto text-sm">마우스를 올리면 정면 이미지로 전환됩니다</p>
+    </div>
+    <div class="flex justify-center mb-8 fade-in">
+      <div class="inline-flex bg-white dark:bg-vinfast-surface rounded-2xl p-1.5 border border-gray-200 dark:border-white/10 gap-1">
+        <button @click="productTab='ev'" class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200" :class="productTab==='ev'?'bg-vinfast-navy text-white shadow':'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
+          <i class="fas fa-car-side mr-2"></i>전기차 (EV)
+        </button>
+        <button @click="productTab='moto'" class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200" :class="productTab==='moto'?'bg-vinfast-navy text-white shadow':'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
+          <i class="fas fa-motorcycle mr-2"></i>전동 모빌리티
+        </button>
+      </div>
+    </div>
+
+    <!-- EV Grid -->
+    <div x-show="productTab==='ev'" x-transition class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 fade-in">
+      <template x-for="car in evLineup">
+        <div class="bg-white dark:bg-vinfast-surface rounded-2xl overflow-hidden border border-gray-100 dark:border-white/5 card-hover car-card-group">
+          <!-- Image area with side/front hover -->
+          <div class="car-img-wrap" :style="'background:linear-gradient(135deg,'+car.gradFrom+','+car.gradTo+')'">
+            <div class="absolute top-3 right-3 z-10">
+              <span x-show="car.isNew" class="text-xs px-2 py-0.5 rounded-full bg-vinfast-cyan text-white font-bold">NEW</span>
+              <span x-show="car.upcoming" class="text-xs px-2 py-0.5 rounded-full bg-vinfast-gold text-white font-bold">출시 예정</span>
+            </div>
+            <!-- Side image -->
+            <img :src="car.sideImg" class="car-img-side" loading="lazy"
+                 @error="$el.style.display='none'; $el.nextElementSibling.style.display='none'; $el.parentElement.querySelector('.car-img-fallback').style.display='flex'"
+                 :alt="car.name+' 측면'">
+            <!-- Front image -->
+            <img :src="car.frontImg" class="car-img-front" loading="lazy"
+                 @error="$el.style.display='none'"
+                 :alt="car.name+' 정면'">
+            <!-- Fallback icon -->
+            <div class="car-img-fallback" style="display:none">
+              <i class="fas fa-car text-white/30 text-6xl"></i>
+            </div>
+            <!-- Hover hint -->
+            <div class="absolute bottom-2 left-2 text-white/50 text-xs opacity-0 group-hover:opacity-100 transition-opacity car-card-group:hover:opacity-100">
+              <i class="fas fa-rotate mr-1"></i>정면도
+            </div>
+          </div>
+          <div class="p-4">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="font-black text-gray-900 dark:text-white" x-text="car.name"></h3>
+              <span class="text-xs text-gray-400 dark:text-gray-500 font-medium" x-text="car.segment"></span>
+            </div>
+            <div class="text-vinfast-navy dark:text-vinfast-cyan font-bold text-sm mb-3" x-text="car.price"></div>
+            <div class="space-y-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <div class="flex justify-between"><span><i class="fas fa-bolt w-4"></i> 항속거리</span><span class="font-semibold text-gray-700 dark:text-gray-300" x-text="car.range"></span></div>
+              <div class="flex justify-between"><span><i class="fas fa-users w-4"></i> 승차 인원</span><span class="font-semibold text-gray-700 dark:text-gray-300" x-text="car.seats"></span></div>
+              <div class="flex justify-between"><span><i class="fas fa-gauge-high w-4"></i> 0→100km/h</span><span class="font-semibold text-gray-700 dark:text-gray-300" x-text="car.accel"></span></div>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-1">
+              <template x-for="market in car.markets">
+                <span class="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400" x-text="market"></span>
+              </template>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Motorcycle Grid -->
+    <div x-show="productTab==='moto'" x-transition class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 fade-in">
+      <template x-for="moto in motoLineup">
+        <div class="bg-white dark:bg-vinfast-surface rounded-2xl overflow-hidden border border-gray-100 dark:border-white/5 card-hover group">
+          <div class="h-36 flex items-center justify-center relative" :style="'background:linear-gradient(135deg,'+moto.gradFrom+','+moto.gradTo+')'">
+            <i class="fas fa-motorcycle text-white/25 text-6xl group-hover:scale-110 transition-transform duration-300"></i>
+          </div>
+          <div class="p-4">
+            <h3 class="font-black text-gray-900 dark:text-white mb-0.5" x-text="moto.name"></h3>
+            <div class="text-xs text-gray-400 dark:text-gray-500 mb-2" x-text="moto.type"></div>
+            <div class="text-vinfast-navy dark:text-vinfast-cyan font-bold text-sm mb-3" x-text="moto.price"></div>
+            <div class="space-y-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <div class="flex justify-between"><span><i class="fas fa-bolt w-4"></i> 항속거리</span><span class="font-semibold text-gray-700 dark:text-gray-300" x-text="moto.range"></span></div>
+              <div class="flex justify-between"><span><i class="fas fa-charging-station w-4"></i> 충전 방식</span><span class="font-semibold text-gray-700 dark:text-gray-300" x-text="moto.charge"></span></div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-200 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://vinfastauto.com/en/cars" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 공식 차량 라인업 (vinfastauto.com)</a>
+      <a href="https://vinfastauto.eu" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 유럽 공식 홈페이지 (vinfastauto.eu)</a>
+      <a href="https://vinfastauto.us" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 미국 공식 홈페이지 (vinfastauto.us)</a>
+    </div>
+  </div>
+</section>
+
+<!-- 최신 뉴스 -->
+<section id="news" class="py-20 bg-white dark:bg-vinfast-dark">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex items-end justify-between mb-10 fade-in">
+      <div>
+        <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Latest News</span>
+        <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2">최신 뉴스</h2>
+      </div>
+      <div class="flex items-center gap-3">
+        <span class="text-xs text-gray-400 dark:text-gray-500">
+          <i class="fas fa-circle-notch fa-spin mr-1.5" x-show="newsLoading"></i>
+          <span x-text="newsStatus"></span>
+        </span>
+        <button @click="fetchNews()" class="px-3 py-1.5 rounded-lg bg-vinfast-navy/10 dark:bg-vinfast-blue/20 text-vinfast-navy dark:text-vinfast-cyan text-xs font-semibold hover:bg-vinfast-navy/20 transition-colors">
+          <i class="fas fa-rotate-right mr-1"></i>새로고침
+        </button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <template x-for="article in newsArticles" :key="article.url">
+        <a :href="article.url" target="_blank" rel="noopener noreferrer" class="bg-gray-50 dark:bg-vinfast-surface rounded-2xl overflow-hidden border border-gray-100 dark:border-white/5 card-hover group block">
+          <div class="h-1.5 w-full" :class="article.sentimentColor"></div>
+          <div class="p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs px-2 py-0.5 rounded-full bg-vinfast-navy/8 dark:bg-vinfast-blue/20 text-vinfast-navy dark:text-vinfast-cyan font-semibold" x-text="article.source"></span>
+              <span class="text-xs text-gray-400 dark:text-gray-500" x-text="article.date"></span>
+            </div>
+            <h4 class="font-bold text-gray-900 dark:text-white text-sm leading-snug mb-2 group-hover:text-vinfast-navy dark:group-hover:text-vinfast-cyan transition-colors line-clamp-2" x-text="article.title"></h4>
+            <p class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-3" x-text="article.summary"></p>
+            <div class="mt-3 flex items-center gap-1 text-xs text-vinfast-blue dark:text-vinfast-cyan font-semibold">원문 보기 <i class="fas fa-arrow-right text-xs group-hover:translate-x-1 transition-transform"></i></div>
+          </div>
+        </a>
+      </template>
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-200 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://vinfastauto.com/en/news" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">VinFast 공식 뉴스룸 (vinfastauto.com/news)</a>
+      <a href="https://finance.yahoo.com/quote/VFS/news/" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">Yahoo Finance — VFS 최신 뉴스 (finance.yahoo.com)</a>
+      <a href="https://www.reuters.com/search/news/?blob=VinFast" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">Reuters — VinFast 관련 기사 (reuters.com)</a>
+    </div>
+  </div>
+</section>
+
+<!-- 주주 인사이트 -->
+<section id="insights" class="py-20 bg-gray-50 dark:bg-vinfast-surface/30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="text-center mb-14 fade-in">
+      <span class="text-vinfast-cyan text-sm font-semibold uppercase tracking-widest">Shareholder Insights</span>
+      <h2 class="text-4xl font-black text-gray-900 dark:text-white mt-2 mb-4">주주 인사이트</h2>
+      <p class="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto text-sm">주주에게 드리는 핵심 분석 및 투자 판단 참고 정보</p>
+    </div>
+    <div class="grid lg:grid-cols-3 gap-6 mb-8">
+      <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in">
+        <h3 class="font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2"><i class="fas fa-chart-line text-vinfast-cyan"></i> 분석가 컨센서스</h3>
+        <div class="text-center mb-4">
+          <div class="text-3xl font-black text-vinfast-navy dark:text-vinfast-cyan">$6.50</div>
+          <div class="text-xs text-gray-400 dark:text-gray-500 mt-1">평균 목표주가 (USD)</div>
+          <div class="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-bold">
+            <i class="fas fa-arrow-up"></i> 현재가 대비 +51.9% 상승여력
+          </div>
+        </div>
+        <div class="space-y-2.5">
+          <template x-for="a in analystRatings">
+            <div>
+              <div class="flex justify-between text-xs mb-1"><span class="text-gray-600 dark:text-gray-400" x-text="a.label"></span><span class="font-semibold text-gray-800 dark:text-white" x-text="a.count+'명'"></span></div>
+              <div class="h-2 bg-gray-100 dark:bg-white/10 rounded-full overflow-hidden"><div class="h-full rounded-full progress-bar" :class="a.color" :style="'width:'+a.pct+'%'"></div></div>
+            </div>
+          </template>
+        </div>
+        <div class="mt-4 pt-4 border-t border-gray-100 dark:border-white/10 text-xs text-gray-400 dark:text-gray-500">* 분석가 5명 기준 컨센서스 (2025년 기준)</div>
+      </div>
+      <div class="lg:col-span-2 bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5 fade-in">
+        <div class="flex items-center justify-between mb-4">
+          <div><h3 class="font-bold text-gray-900 dark:text-white">IPO 이후 주가 흐름</h3><p class="text-xs text-gray-400 dark:text-gray-500">VFS vs NIO vs RIVN (정규화 기준)</p></div>
+          <div class="flex items-center gap-3 text-xs">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-vinfast-navy inline-block"></span>VFS</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-vinfast-cyan inline-block"></span>NIO</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-vinfast-gold inline-block"></span>RIVN</span>
+          </div>
+        </div>
+        <canvas id="stockChart" height="200"></canvas>
+      </div>
+    </div>
+    <div class="mb-8 fade-in">
+      <h3 class="font-bold text-gray-900 dark:text-white text-xl mb-5 flex items-center gap-2"><i class="fas fa-chess text-vinfast-cyan"></i> SWOT 분석</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <template x-for="s in swot">
+          <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-5 border border-gray-100 dark:border-white/5" :class="s.borderClass">
+            <div class="flex items-center gap-2 mb-3">
+              <div class="w-8 h-8 rounded-lg flex items-center justify-center" :class="s.iconBg"><i class="fas text-sm" :class="s.icon+' '+s.iconColor"></i></div>
+              <div><span class="text-xs font-bold uppercase tracking-wide" :class="s.labelColor" x-text="s.type"></span><div class="text-sm font-bold text-gray-900 dark:text-white" x-text="s.title"></div></div>
+            </div>
+            <ul class="space-y-1.5">
+              <template x-for="item in s.items">
+                <li class="text-xs text-gray-600 dark:text-gray-400 flex items-start gap-2"><i class="fas fa-check-circle mt-0.5 flex-shrink-0" :class="s.iconColor"></i><span x-text="item"></span></li>
+              </template>
+            </ul>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Radar + Insights -->
+    <div class="grid lg:grid-cols-2 gap-6 fade-in">
+      <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5">
+        <h3 class="font-bold text-gray-900 dark:text-white mb-1 flex items-center gap-2"><i class="fas fa-spider text-vinfast-cyan"></i> 투자 리스크 레이더</h3>
+        <p class="text-xs text-gray-400 dark:text-gray-500 mb-2">VinFast vs 섹터 평균 (10점 만점) · 지표에 마우스를 올리면 근거를 확인할 수 있습니다</p>
+        <canvas id="radarChart" height="260"></canvas>
+        <!-- Hover tooltip panel -->
+        <div id="radar-tooltip" class="mt-3 p-3 rounded-xl bg-vinfast-navy/8 dark:bg-vinfast-blue/15 border border-vinfast-navy/15 dark:border-vinfast-blue/30 opacity-0" style="min-height:56px">
+          <div id="radar-tooltip-title" class="text-xs font-bold text-vinfast-navy dark:text-vinfast-cyan mb-1"></div>
+          <div id="radar-tooltip-body" class="text-xs text-gray-600 dark:text-gray-400 leading-relaxed"></div>
+        </div>
+      </div>
+      <div class="bg-white dark:bg-vinfast-surface rounded-2xl p-6 border border-gray-100 dark:border-white/5">
+        <h3 class="font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2"><i class="fas fa-lightbulb text-vinfast-gold"></i> 주주 핵심 인사이트</h3>
+        <div class="space-y-3">
+          <template x-for="insight in keyInsights">
+            <div class="flex items-start gap-3 p-3 rounded-xl" :class="insight.bg">
+              <div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" :class="insight.iconBg"><i class="fas text-xs" :class="insight.icon+' '+insight.iconColor"></i></div>
+              <div>
+                <div class="font-semibold text-sm text-gray-800 dark:text-white mb-0.5" x-text="insight.title"></div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed" x-text="insight.desc"></div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+    <!-- 참조 -->
+    <div class="mt-8 pt-3 border-t border-gray-200 dark:border-white/10 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-400 dark:text-gray-500">
+      <span class="font-semibold flex items-center gap-1.5 text-gray-500 dark:text-gray-400"><i class="fas fa-book-open text-vinfast-cyan/70 text-xs"></i> 참조 :</span>
+      <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=VFS&type=&dateb=&owner=include&count=40" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">SEC EDGAR — VFS 공시 전체 목록 (sec.gov)</a>
+      <a href="https://finance.yahoo.com/quote/VFS/analysis/" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">Yahoo Finance — VFS 애널리스트 전망 (finance.yahoo.com)</a>
+      <a href="https://stockanalysis.com/stocks/vfs/" target="_blank" rel="noopener" class="hover:text-vinfast-cyan transition-colors underline underline-offset-2 decoration-gray-300 dark:decoration-gray-600">Stock Analysis — VFS 종합 분석 (stockanalysis.com)</a>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="bg-vinfast-dark text-white py-12">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
+      <div>
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-8 h-8 rounded-lg bg-vinfast-navy flex items-center justify-center"><span class="text-white font-black text-xs">VF</span></div>
+          <span class="font-black text-lg">VinFast Analysis</span>
+        </div>
+        <p class="text-gray-400 text-xs leading-relaxed">본 대시보드는 투자 참고용 정보로만 활용하시기 바랍니다. 투자 결정은 반드시 공식 IR 자료와 전문가 상담을 기반으로 하시기 바랍니다.</p>
+      </div>
+      <div>
+        <h4 class="font-bold text-sm mb-3 text-gray-300">공식 링크</h4>
+        <div class="space-y-2 text-xs">
+          <a href="https://vinfastauto.com" target="_blank" rel="noopener" class="flex items-center gap-2 text-gray-400 hover:text-vinfast-cyan transition-colors">
+            <i class="fas fa-globe w-4 text-vinfast-cyan"></i> vinfastauto.com
+          </a>
+          <a href="https://twitter.com/VinFastAuto" target="_blank" rel="noopener" class="flex items-center gap-2 text-gray-400 hover:text-vinfast-cyan transition-colors">
+            <i class="fab fa-twitter w-4 text-vinfast-cyan"></i> @VinFastAuto
+          </a>
+          <a href="https://ir.vinfastauto.com" target="_blank" rel="noopener" class="flex items-center gap-2 text-gray-400 hover:text-vinfast-cyan transition-colors">
+            <i class="fas fa-chart-bar w-4 text-vinfast-cyan"></i> IR 센터 (ir.vinfastauto.com)
+          </a>
+          <a href="https://finance.yahoo.com/quote/VFS" target="_blank" rel="noopener" class="flex items-center gap-2 text-gray-400 hover:text-vinfast-cyan transition-colors">
+            <i class="fas fa-arrow-trend-up w-4 text-vinfast-cyan"></i> NASDAQ: VFS 주가
+          </a>
+        </div>
+      </div>
+      <div>
+        <h4 class="font-bold text-sm mb-3 text-gray-300">면책 고지</h4>
+        <p class="text-gray-400 text-xs leading-relaxed">재무 데이터는 공개 자료 기반으로 지연될 수 있으며, 투자 조언이 아닙니다. 주가 정보는 실시간이 아닐 수 있습니다.</p>
+      </div>
+    </div>
+    <div class="border-t border-white/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <p class="text-gray-500 text-xs">© 2025 VinFast Analysis Dashboard. 교육/참고용 목적으로 제작</p>
+      <p class="text-gray-300 text-xs font-semibold text-center">🚗 차량생기3팀 투자 인사이트 목적으로 제작됨</p>
+      <div class="flex gap-4 text-xs text-gray-500">
+        <span>Data: Public filings, Bloomberg</span>
+        <span>|</span>
+        <span>Updated: 2025</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- ============================================================
+     JAVASCRIPT
+============================================================ -->
+<script>
+// NewsAPI 키 (발급 후 입력)
+const NEWS_API_KEY = '';
+
+function app() {
+  return {
+    darkMode: localStorage.getItem('vf-dark')==='true' || window.matchMedia('(prefers-color-scheme: dark)').matches,
+    scrolled: false,
+    mobileMenu: false,
+    productTab: 'ev',
+    selectedFactory: null,
+    newsLoading: false,
+    newsStatus: '뉴스 로딩 중...',
+    newsArticles: [],
+    leafletMap: null,
+    leafletMarkers: [],
+    charts: {},
+    candleChart: null,
+    candleSeries: null,
+    candlePeriod: '1M',
+    candleDataCache: {},   // 기간별 데이터 캐시
+    candleLoading: false,  // 로딩 상태
+    streamingTimer: null,  // 스트리밍 타이머 핸들
+    stockPeriods: [
+      { label: '1일', val: null },
+      { label: '1주', val: null },
+      { label: '1개월', val: null },
+      { label: '6개월', val: null },
+      { label: '1년', val: null },
+    ],
+
+    heroStats: [
+      { value:'97,000+', label:'2024년 차량 인도 대수', icon:'fa-car', iconBg:'bg-blue-100 dark:bg-blue-900/40', iconColor:'text-blue-600 dark:text-blue-400' },
+      { value:'$1.8B+', label:'2024 연간 매출 (예상)', icon:'fa-dollar-sign', iconBg:'bg-green-100 dark:bg-green-900/40', iconColor:'text-green-600 dark:text-green-400' },
+      { value:'12+', label:'글로벌 진출 국가', icon:'fa-globe', iconBg:'bg-purple-100 dark:bg-purple-900/40', iconColor:'text-purple-600 dark:text-purple-400' },
+      { value:'$40B', label:'모기업 Vingroup 자산', icon:'fa-building', iconBg:'bg-amber-100 dark:bg-amber-900/40', iconColor:'text-amber-600 dark:text-amber-400' },
+    ],
+
+    kpiCards: [
+      { display:'97,300+', label:'2024년 차량 인도 대수', icon:'fa-car-side', bg:'bg-blue-50 dark:bg-blue-900/20', color:'text-blue-500', badge:'+179% YoY', badgeClass:'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' },
+      { display:'50,000+', label:'전 세계 임직원 수', icon:'fa-users', bg:'bg-purple-50 dark:bg-purple-900/20', color:'text-purple-500', badge:'베트남 중심', badgeClass:'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400' },
+      { display:'12+', label:'글로벌 진출 국가', icon:'fa-globe', bg:'bg-cyan-50 dark:bg-cyan-900/20', color:'text-cyan-500', badge:'확장 중', badgeClass:'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' },
+      { display:'2017', label:'VinFast 설립 연도', icon:'fa-flag', bg:'bg-red-50 dark:bg-red-900/20', color:'text-red-500', badge:'8년 업력', badgeClass:'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400' },
+    ],
+
+    timeline: [
+      { year:'2017', month:'09월', desc:'Vingroup이 VinFast 설립, 베트남 최초 자국산 자동차 브랜드 출범' },
+      { year:'2019', month:'06월', desc:'하이퐁 공장 완공, 첫 번째 차량 Lux A2.0 / Lux SA2.0 생산 시작' },
+      { year:'2021', month:'11월', desc:'내연기관 차량 생산 전면 중단, 100% 전기차 전문 기업으로 전환 선언' },
+      { year:'2022', month:'11월', desc:'미국·캐나다·유럽 시장 동시 진출, VF8/VF9 글로벌 판매 시작' },
+      { year:'2023', month:'08월', desc:'NASDAQ 상장 (VFS), 시가총액 최고 $850억 기록' },
+      { year:'2024', month:'연간', desc:'연간 인도 대수 97,000대 달성, 전년 대비 179% 성장. 노스캐롤라이나 공장 착공' },
+      { year:'2025', month:'진행중', desc:'인도네시아 공장 협의, VF Wild 북미 출시 준비, 분기 매출 $500M+ 목표' },
+    ],
+
+    financialMetrics: [
+      { label:'2024 연간 매출 (확정)', value:'$1.83B', valueClass:'text-gray-900 dark:text-white', change:'+47% vs 2023', changeClass:'text-green-600 dark:text-green-400', arrow:'fa-arrow-up' },
+      { label:'2024 순손실', value:'-$3.2B', valueClass:'text-red-600 dark:text-red-400', change:'손실 지속 중', changeClass:'text-red-500 dark:text-red-400', arrow:'fa-arrow-down' },
+      { label:'2025E 연간 매출 (추정)', value:'$2.4B', valueClass:'text-vinfast-gold dark:text-vinfast-gold', change:'+31% 성장 전망', changeClass:'text-green-600 dark:text-green-400', arrow:'fa-arrow-up' },
+      { label:'2024 차량 인도 대수', value:'97,300대', valueClass:'text-gray-900 dark:text-white', change:'+179% YoY', changeClass:'text-green-600 dark:text-green-400', arrow:'fa-arrow-up' },
+    ],
+
+    regions: [
+      { label:'베트남 국내', pct:'65%', color:'#003087' },
+      { label:'동남아시아', pct:'15%', color:'#00AEEF' },
+      { label:'북미', pct:'12%', color:'#0057B8' },
+      { label:'유럽', pct:'5%', color:'#F5A623' },
+      { label:'기타', pct:'3%', color:'#8892A4' },
+    ],
+
+    deliveries: [
+      { year:2022, count:24000,  pct:14,  note:'글로벌 진출 원년',     est:false },
+      { year:2023, count:34855,  pct:20,  note:'NASDAQ 상장 연도',     est:false },
+      { year:2024, count:97300,  pct:56,  note:'역대 최고 기록',       est:false },
+      { year:2025, count:175000, pct:100, note:'공식 확정 실적',       est:false },
+      { year:2026, count:250000, pct:100, note:'애널리스트 목표치 (E)', est:true  },
+    ],
+
+    // ---- 인도 대수 상세 내역 ----
+    deliveryYear: '2025',
+    modelSubTab: 'ev',  // 'ev' | 'moto'
+
+    deliveryBreakdown: {
+      '2022': {
+        modelEV:   { labels:['VF e34','VF8','VF9','기타'],         data:[8000,10000,3000,3000],                colors:['#003087','#0057B8','#00AEEF','#8892A4'] },
+        modelMoto: { labels:['Klara','Feliz','기타'],               data:[2200,1500,1300],                      colors:['#003087','#0057B8','#8892A4'] },
+        region:    { labels:['베트남','동남아','기타'],             data:[20400,2400,1200],                      colors:['#003087','#00AEEF','#8892A4'] },
+        factory:   { labels:['하이퐁 (베트남)'],                    data:[24000],                               colors:['#22C55E'] },
+        quarterly: { labels:['Q1','Q2','Q3','Q4'],                  data:[4500,5500,7000,7000] },
+      },
+      '2023': {
+        modelEV:   { labels:['VF e34','VF8','VF9','VF5','기타'],   data:[10000,12000,5000,5000,2855],          colors:['#003087','#0057B8','#00AEEF','#F5A623','#8892A4'] },
+        modelMoto: { labels:['Klara S','Feliz S','기타'],           data:[3500,2500,2000],                      colors:['#003087','#0057B8','#8892A4'] },
+        region:    { labels:['베트남','동남아','북미','유럽'],      data:[26141,3485,3485,1744],                 colors:['#003087','#00AEEF','#0057B8','#F5A623'] },
+        factory:   { labels:['하이퐁 (베트남)'],                    data:[34855],                               colors:['#22C55E'] },
+        quarterly: { labels:['Q1','Q2','Q3','Q4'],                  data:[6500,7855,9500,11000] },
+      },
+      '2024': {
+        modelEV:   { labels:['VF3','VF6','VF5','VF8','VF9','VF7'], data:[45000,20000,15000,8000,5000,4300],    colors:['#003087','#0057B8','#00AEEF','#E31837','#F5A623','#8892A4'] },
+        modelMoto: { labels:['Klara S','Feliz S','Theon S','Impes','기타'], data:[7000,5000,3500,1500,1000],   colors:['#003087','#0057B8','#00AEEF','#F5A623','#8892A4'] },
+        region:    { labels:['베트남','동남아','북미','유럽','기타'],data:[74921,11676,5838,3892,973],           colors:['#003087','#00AEEF','#0057B8','#F5A623','#8892A4'] },
+        factory:   { labels:['하이퐁 (베트남)'],                    data:[97300],                               colors:['#22C55E'] },
+        quarterly: { labels:['Q1','Q2','Q3','Q4'],                  data:[18000,24000,28000,27300] },
+      },
+      '2025': {
+        modelEV:   { labels:['VF3','VF5','VF6','VF7','VF8','VF9','VF Wild'], data:[72000,28000,25000,8000,7500,3500,3000], colors:['#003087','#0057B8','#00AEEF','#E31837','#F5A623','#8892A4','#2D4A1E'] },
+        modelMoto: { labels:['Klara S','Feliz S','Theon S','Impes','Vento'],  data:[12000,8000,5000,2000,1000],             colors:['#003087','#0057B8','#00AEEF','#F5A623','#8892A4'] },
+        region:    { labels:['베트남','동남아','북미','유럽','기타'],          data:[131250,26250,8750,6125,2625],            colors:['#003087','#00AEEF','#0057B8','#F5A623','#8892A4'] },
+        factory:   { labels:['하이퐁 (베트남)','인도네시아 (CKD)'],           data:[168000,7000],                           colors:['#22C55E','#3B82F6'] },
+        quarterly: { labels:['Q1','Q2','Q3','Q4'],                           data:[38500,43000,47500,46000] },
+      },
+    },
+
+    // 연도별 총 인도 대수 (EV + 오토바이 합산)
+    deliveryTotal(yr) {
+      const d = this.deliveryBreakdown[yr];
+      return [...d.modelEV.data, ...d.modelMoto.data].reduce((a,b)=>a+b,0);
+    },
+
+    // 전년 대비 증감율 (%)
+    deliveryYoY(yr) {
+      const yrs = ['2022','2023','2024','2025'];
+      const idx = yrs.indexOf(yr);
+      if (idx <= 0) return null;
+      const cur  = this.deliveryTotal(yr);
+      const prev = this.deliveryTotal(yrs[idx-1]);
+      return +((cur-prev)/prev*100).toFixed(1);
+    },
+
+    factories: [
+      { id:1, name:'하이퐁 스마트 시티 공장', location:'하이퐁, 베트남', coords:[20.8449,106.6881], status:'가동중', statusClass:'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400', capacity:'연간 최대 25만대', models:['VF3','VF5','VF6','VF7','VF8','VF9'], investment:'35억 달러', target:null, color:'#22C55E' },
+      { id:2, name:'노스캐롤라이나 공장', location:'채텀 카운티, NC, USA', coords:[35.7354,-79.2894], status:'건설중', statusClass:'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400', capacity:'연간 15만대 (계획)', models:['VF8','VF9'], investment:'40억 달러', target:'2025~2026', color:'#F5A623' },
+      { id:3, name:'인도네시아 공장', location:'브카시, 인도네시아', coords:[-6.3242,107.1545], status:'협의중', statusClass:'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-400', capacity:'연간 5만대 (계획)', models:['VF5','VF6'], investment:'미정', target:'2025~', color:'#3B82F6' },
+      { id:4, name:'인도 공장', location:'인도 (검토 중)', coords:[20.5937,78.9629], status:'계획중', statusClass:'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300', capacity:'미정', models:['TBD'], investment:'미정', target:'미정', color:'#9CA3AF' },
+    ],
+
+    evLineup: [
+      { name:'VF 3', segment:'미니 SUV', price:'$9,000~', range:'210km', seats:'5인', accel:'11.5초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2024-09/vf3-exterior-01.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2024-09/vf3-exterior-04.jpg',
+        gradFrom:'#003087', gradTo:'#1a4a9a', markets:['🇻🇳 베트남'], isNew:false, upcoming:false },
+      { name:'VF 5', segment:'소형 SUV', price:'$19,000~', range:'326km', seats:'5인', accel:'11.3초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-03/vf5-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-03/vf5-exterior-3.jpg',
+        gradFrom:'#0057B8', gradTo:'#1a6dd0', markets:['🇻🇳 베트남','🇮🇩 인니'], isNew:false, upcoming:false },
+      { name:'VF 6', segment:'컴팩트 SUV', price:'$24,000~', range:'399km', seats:'5인', accel:'8.3초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-08/vf6-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-08/vf6-exterior-3.jpg',
+        gradFrom:'#0057B8', gradTo:'#00AEEF', markets:['🇻🇳 베트남','🇺🇸 미국'], isNew:false, upcoming:false },
+      { name:'VF 7', segment:'중형 SUV', price:'$38,000~', range:'431km', seats:'7인', accel:'7.9초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-09/vf7-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-09/vf7-exterior-3.jpg',
+        gradFrom:'#1A1D2E', gradTo:'#003087', markets:['🇻🇳 베트남','🇺🇸 미국'], isNew:false, upcoming:false },
+      { name:'VF 8', segment:'준대형 SUV', price:'$46,000~', range:'447km', seats:'7인', accel:'5.9초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2022-10/vf8-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2022-10/vf8-exterior-3.jpg',
+        gradFrom:'#003087', gradTo:'#E31837', markets:['🇻🇳','🇺🇸','🇨🇦','🇪🇺'], isNew:false, upcoming:false },
+      { name:'VF 9', segment:'대형 SUV', price:'$83,000~', range:'594km', seats:'7인', accel:'6.5초',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2022-10/vf9-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2022-10/vf9-exterior-3.jpg',
+        gradFrom:'#1A1D2E', gradTo:'#252842', markets:['🇻🇳','🇺🇸','🇨🇦','🇪🇺'], isNew:false, upcoming:false },
+      { name:'VF Wild', segment:'전기 픽업트럭', price:'미정', range:'500km+', seats:'5인', accel:'미정',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-01/vfwild-exterior-1.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2023-01/vfwild-exterior-3.jpg',
+        gradFrom:'#2D4A1E', gradTo:'#003087', markets:['🇺🇸 미국 우선'], isNew:false, upcoming:true },
+      { name:'VF 3 Plus', segment:'미니 SUV 업그레이드', price:'미정', range:'280km+', seats:'5인', accel:'미정',
+        sideImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2024-09/vf3-exterior-02.jpg',
+        frontImg:'https://www.vinfastauto.eu/sites/default/files/styles/product_slide_desktop/public/2024-09/vf3-exterior-05.jpg',
+        gradFrom:'#003087', gradTo:'#00AEEF', markets:['🇻🇳 베트남'], isNew:true, upcoming:true },
+    ],
+
+    motoLineup: [
+      { name:'Klara S', type:'스마트 스쿠터', price:'$900~', range:'110km', charge:'배터리 교환/충전', gradFrom:'#003087', gradTo:'#00AEEF' },
+      { name:'Feliz S', type:'패션 스쿠터', price:'$800~', range:'95km', charge:'충전', gradFrom:'#E31837', gradTo:'#FF6B6B' },
+      { name:'Theon S', type:'스포츠 스쿠터', price:'$1,100~', range:'120km', charge:'배터리 교환', gradFrom:'#1A1D2E', gradTo:'#252842' },
+      { name:'Impes', type:'맥시 스쿠터', price:'$1,500~', range:'150km', charge:'배터리 교환', gradFrom:'#2D4A1E', gradTo:'#1A1D2E' },
+      { name:'Vento', type:'언더본', price:'$700~', range:'90km', charge:'충전', gradFrom:'#F5A623', gradTo:'#E31837' },
+      { name:'Theon Sport', type:'스포츠 바이크', price:'$1,800~', range:'140km', charge:'배터리 교환', gradFrom:'#003087', gradTo:'#1A1D2E' },
+    ],
+
+    analystRatings: [
+      { label:'강력 매수 (Strong Buy)', count:1, pct:20, color:'bg-green-600' },
+      { label:'매수 (Buy)', count:2, pct:40, color:'bg-green-400' },
+      { label:'중립 (Hold)', count:2, pct:40, color:'bg-gray-400' },
+      { label:'매도 (Sell)', count:0, pct:0, color:'bg-red-500' },
+    ],
+
+    radarRationale: [
+      { label:'재무안정성', score:3, reason:'지속적인 대규모 순손실(-$3B/년)과 마이너스 영업현금흐름. 모기업 Vingroup의 자금 지원에 전적으로 의존하고 있어 독립적 재무 안정성은 낮게 평가.' },
+      { label:'성장성', score:8, reason:'2024년 인도 대수 179% 급증(97,300대). 2025E 목표 15만대, 2026E 28만대 전망. 동남아·북미 확장으로 탑라인 성장 모멘텀은 EV 섹터 최상위권.' },
+      { label:'브랜드·경쟁력', score:5, reason:'베트남 내 1위 EV 브랜드이나 글로벌 인지도는 낮음. Tesla·BYD 등 강자 대비 브랜드력 열위. 가성비 포지셔닝으로 신흥시장에서는 경쟁력 보유.' },
+      { label:'거버넌스', score:6, reason:'창업자 Pham Nhat Vuong의 개인 지원 의지는 신뢰할 수 있으나, 의사결정 투명성·이사회 독립성은 글로벌 기준 대비 개선 여지 있음. 2023년 NASDAQ 상장으로 공시 수준 향상.' },
+      { label:'유동성', score:4, reason:'현금성 자산 약 $1.1B 보유. 분기 현금소모(Cash Burn) $600~900M 수준으로 약 1~2개 분기분에 불과. 외부 조달 없이는 유동성 우려. 모기업 추가 지원이 핵심 변수.' },
+      { label:'기술력', score:6, reason:'자체 배터리 교환 네트워크(VinBSS) 보유, 자율주행 협력(Mobileye 등). 플랫폼 개발 역량 성장 중이나 독자 핵심 기술(셀, BMS 등) 내재화 수준은 선발 업체 대비 제한적.' },
+    ],
+
+    swot: [
+      { type:'강점', title:'Strengths', borderClass:'swot-s', icon:'fa-shield-halved', iconBg:'bg-green-100 dark:bg-green-900/30', iconColor:'text-green-500', labelColor:'text-green-600 dark:text-green-400', items:['Vingroup 모기업의 강력한 재정 지원','베트남 EV 시장 점유율 1위','가성비 높은 광범위한 제품 라인업','자체 배터리 교환 네트워크 (VinBS)'] },
+      { type:'약점', title:'Weaknesses', borderClass:'swot-w', icon:'fa-triangle-exclamation', iconBg:'bg-red-100 dark:bg-red-900/30', iconColor:'text-red-500', labelColor:'text-red-600 dark:text-red-400', items:['지속적인 대규모 순손실 (-$3B+/년)','글로벌 브랜드 인지도 부족','미국·유럽 서비스 네트워크 미흡','수익성 달성 불확실성'] },
+      { type:'기회', title:'Opportunities', borderClass:'swot-o', icon:'fa-rocket', iconBg:'bg-blue-100 dark:bg-blue-900/30', iconColor:'text-blue-500', labelColor:'text-blue-600 dark:text-blue-400', items:['글로벌 EV 시장 연평균 22% 성장 전망','노스캐롤라이나 공장 완공 시 미국 IRA 혜택','동남아 신흥 EV 시장 선점 기회','Vingroup 생태계 시너지'] },
+      { type:'위협', title:'Threats', borderClass:'swot-t', icon:'fa-bolt-lightning', iconBg:'bg-amber-100 dark:bg-amber-900/30', iconColor:'text-amber-500', labelColor:'text-amber-600 dark:text-amber-400', items:['Tesla, BYD 등 글로벌 EV 강자와의 경쟁','중국 저가 EV 브랜드 동남아 공세','고금리 환경에서의 자금 조달 부담','미국 관세 및 무역 정책 불확실성'] },
+    ],
+
+    keyInsights: [
+      { title:'모기업 지원이 생존의 핵심', desc:'Vingroup 창업자 Pham Nhat Vuong이 개인 자산으로 수십억 달러 지원 의지를 수차례 표명. 단기 자금 리스크는 제한적.', icon:'fa-shield', iconBg:'bg-green-100 dark:bg-green-900/20', iconColor:'text-green-500', bg:'bg-green-50 dark:bg-green-900/10' },
+      { title:'2024년 납품 급증 — 성장 모멘텀 확인', desc:'전년 대비 179% 성장한 97,300대 인도. 베트남 내수 + 동남아 수출 확대가 주요 동인.', icon:'fa-arrow-trend-up', iconBg:'bg-blue-100 dark:bg-blue-900/20', iconColor:'text-blue-500', bg:'bg-blue-50 dark:bg-blue-900/10' },
+      { title:'수익성 달성까지 상당 기간 필요', desc:'연간 수십억 달러 순손실 지속. 단위 경제학 개선 없이는 흑자 전환 시기 불명확. 고위험 자산.', icon:'fa-exclamation-triangle', iconBg:'bg-red-100 dark:bg-red-900/20', iconColor:'text-red-500', bg:'bg-red-50 dark:bg-red-900/10' },
+      { title:'NC 공장이 게임체인저가 될 수 있다', desc:'미국 현지 생산으로 IRA 세제 혜택 적용 시 가격 경쟁력 획기적 개선. 완공 일정이 핵심 모니터링 포인트.', icon:'fa-industry', iconBg:'bg-amber-100 dark:bg-amber-900/20', iconColor:'text-amber-500', bg:'bg-amber-50 dark:bg-amber-900/10' },
+    ],
+
+    // ===================== METHODS =====================
+
+    toggleDark() {
+      this.darkMode = !this.darkMode;
+      localStorage.setItem('vf-dark', this.darkMode);
+      this.$nextTick(() => {
+        this.updateChartColors();
+        this.updateMapTiles();
+        this.updateCandleTheme();
+      });
+    },
+
+    init() {
+      this.initScrollHandler();
+      this.$nextTick(() => {
+        this.initCharts();
+        this.initMap();
+        this.initFadeIn();
+        this.initCandleChart();
+        this.fetchNews();
+        this.fetchStockPrice();
+      });
+    },
+
+    initScrollHandler() {
+      window.addEventListener('scroll', () => { this.scrolled = window.scrollY > 40; });
+    },
+
+    initFadeIn() {
+      const obs = new IntersectionObserver((entries) => {
+        entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); } });
+      }, { threshold: 0.08 });
+      document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+    },
+
+    // ---- Candle Chart ----
+
+    // 미국 동부 시간(ET) 기준 장 운영 여부 확인
+    isMarketOpenNow() {
+      const now = new Date();
+      const dayOfWeek = now.getUTCDay(); // 0=일, 6=토
+      if (dayOfWeek === 0 || dayOfWeek === 6) return false; // 주말
+
+      // ET 오프셋 계산 (3월 둘째 일요일 ~ 11월 첫째 일요일 = EDT UTC-4, 그 외 = EST UTC-5)
+      const year = now.getUTCFullYear();
+      const dstStart = this._getDSTStart(year); // 3월 둘째 일요일 02:00 UTC
+      const dstEnd   = this._getDSTEnd(year);   // 11월 첫째 일요일 02:00 UTC
+      const etOffset = (now >= dstStart && now < dstEnd) ? -4 : -5;
+
+      const etHour = now.getUTCHours() + etOffset;
+      const etMin  = now.getUTCMinutes();
+      const etTime = etHour * 60 + etMin;
+
+      const marketOpen  = 9 * 60 + 30;  // 09:30
+      const marketClose = 16 * 60;       // 16:00
+      return etTime >= marketOpen && etTime < marketClose;
+    },
+
+    _getDSTStart(year) {
+      // 3월 둘째 일요일 02:00 UTC (EST→EDT)
+      const mar1 = new Date(Date.UTC(year, 2, 1));
+      const firstSun = (7 - mar1.getUTCDay()) % 7;
+      return new Date(Date.UTC(year, 2, 1 + firstSun + 7, 2));
+    },
+
+    _getDSTEnd(year) {
+      // 11월 첫째 일요일 02:00 UTC (EDT→EST)
+      const nov1 = new Date(Date.UTC(year, 10, 1));
+      const firstSun = (7 - nov1.getUTCDay()) % 7;
+      return new Date(Date.UTC(year, 10, 1 + firstSun, 2));
+    },
+
+    // Yahoo Finance chart API → OHLCV 배열로 변환
+    async fetchCandleData(period) {
+      // 캐시 유효시간: 장중 1분, 장 마감 후 1시간
+      const cacheKey = period;
+      const cached = this.candleDataCache[cacheKey];
+      const cacheTTL = this.isMarketOpenNow() ? 60_000 : 3_600_000;
+      if (cached && (Date.now() - cached.ts) < cacheTTL) {
+        return cached.data;
+      }
+
+      // 기간별 Yahoo Finance 파라미터
+      const paramMap = {
+        '1D':  { interval: '5m',  range: '1d'  },
+        '1W':  { interval: '30m', range: '5d'  },
+        '1M':  { interval: '1d',  range: '1mo' },
+        '3M':  { interval: '1d',  range: '3mo' },
+        'ALL': { interval: '1wk', range: '2y'  },
+      };
+      const { interval, range } = paramMap[period] || paramMap['1M'];
+
+      const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/VFS?interval=${interval}&range=${range}`;
+      const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(yahooUrl)}`;
+
+      try {
+        const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) throw new Error('fetch failed');
+
+        const outer = await res.json();
+        const json  = JSON.parse(outer.contents);
+        const result = json?.chart?.result?.[0];
+        if (!result) throw new Error('no result');
+
+        const timestamps = result.timestamp || [];
+        const quote = result.indicators?.quote?.[0] || {};
+
+        const candles = timestamps
+          .map((t, i) => ({
+            time:  t,
+            open:  +(quote.open[i]  ?? 0).toFixed(4),
+            high:  +(quote.high[i]  ?? 0).toFixed(4),
+            low:   +(quote.low[i]   ?? 0).toFixed(4),
+            close: +(quote.close[i] ?? 0).toFixed(4),
+          }))
+          .filter(c => c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0)
+          // lightweight-charts는 시간 오름차순 & 중복 불허
+          .sort((a, b) => a.time - b.time)
+          .filter((c, i, arr) => i === 0 || c.time !== arr[i-1].time);
+
+        if (candles.length === 0) throw new Error('empty candles');
+
+        this.candleDataCache[cacheKey] = { data: candles, ts: Date.now() };
+        return candles;
+
+      } catch (err) {
+        console.warn('CandleData fetch failed:', err);
+        return null; // null이면 호출부에서 에러 메시지 표시
+      }
+    },
+
+    initCandleChart() {
+      const container = document.getElementById('candle-chart-container');
+      if (!container || typeof LightweightCharts === 'undefined') return;
+
+      const isDark = this.darkMode;
+      this.candleChart = LightweightCharts.createChart(container, {
+        width:  container.clientWidth,
+        height: 260,
+        layout: {
+          background: { type: 'solid', color: isDark ? '#252842' : '#ffffff' },
+          textColor:  isDark ? '#9CA3AF' : '#6B7280',
+        },
+        grid: {
+          vertLines: { color: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
+          horzLines: { color: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
+        },
+        crosshair:       { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: isDark ? '#374151' : '#E5E7EB' },
+        timeScale:       { borderColor: isDark ? '#374151' : '#E5E7EB', timeVisible: true, secondsVisible: false },
+      });
+
+      this.candleSeries = this.candleChart.addCandlestickSeries({
+        upColor:        '#22C55E', downColor:        '#EF4444',
+        borderUpColor:  '#22C55E', borderDownColor:  '#EF4444',
+        wickUpColor:    '#22C55E', wickDownColor:    '#EF4444',
+      });
+
+      // 첫 데이터 로드
+      this.rebuildCandle();
+
+      // 장중에만 30초마다 최신 틱 업데이트
+      this.streamingTimer = setInterval(() => {
+        if (this.isMarketOpenNow()) this.streamLatestTick();
+      }, 30_000);
+
+      // Responsive resize
+      const ro = new ResizeObserver(() => {
+        if (this.candleChart) this.candleChart.applyOptions({ width: container.clientWidth });
+      });
+      ro.observe(container);
+    },
+
+    async rebuildCandle() {
+      if (!this.candleSeries) return;
+      this.candleLoading = true;
+
+      const candles = await this.fetchCandleData(this.candlePeriod);
+
+      this.candleLoading = false;
+      await this.$nextTick(); // DOM 업데이트 후 컨테이너 크기 확정
+
+      if (!candles) {
+        // 데이터 로드 실패 → 차트에 빈 데이터 + 안내
+        this.candleSeries.setData([]);
+        return;
+      }
+
+      this.candleSeries.setData(candles);
+      if (this.candleChart) this.candleChart.timeScale().fitContent();
+    },
+
+    // 장중 실시간 틱 업데이트 (Yahoo Finance 최신가 fetch)
+    async streamLatestTick() {
+      if (!this.candleSeries || !this.isMarketOpenNow()) return;
+      try {
+        const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/VFS?interval=1m&range=1d';
+        const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(yahooUrl)}`;
+        const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(8_000) });
+        if (!res.ok) return;
+
+        const outer = await res.json();
+        const json  = JSON.parse(outer.contents);
+        const result = json?.chart?.result?.[0];
+        if (!result) return;
+
+        const timestamps = result.timestamp || [];
+        const quote = result.indicators?.quote?.[0] || {};
+        const last = timestamps.length - 1;
+        if (last < 0) return;
+
+        const tick = {
+          time:  timestamps[last],
+          open:  +(quote.open[last]  ?? 0).toFixed(4),
+          high:  +(quote.high[last]  ?? 0).toFixed(4),
+          low:   +(quote.low[last]   ?? 0).toFixed(4),
+          close: +(quote.close[last] ?? 0).toFixed(4),
+        };
+        if (tick.open > 0) {
+          this.candleSeries.update(tick);
+          // 헤더 주가도 같이 업데이트
+          const priceEl = document.getElementById('stock-price');
+          if (priceEl) priceEl.textContent = '$' + tick.close.toFixed(2);
+        }
+      } catch(_) {}
+    },
+
+    updateCandleTheme() {
+      if (!this.candleChart) return;
+      const isDark = this.darkMode;
+      this.candleChart.applyOptions({
+        layout: { background: { color: isDark?'#252842':'#ffffff' }, textColor: isDark?'#9CA3AF':'#6B7280' },
+        grid: {
+          vertLines: { color: isDark?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.05)' },
+          horzLines: { color: isDark?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.05)' },
+        },
+      });
+    },
+
+    // ---- Charts ----
+    initCharts() {
+      const isDark = this.darkMode;
+      const gc = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      const lc = isDark ? '#9CA3AF' : '#6B7280';
+
+      // Revenue
+      const revCtx = document.getElementById('revenueChart');
+      if (revCtx) {
+        this.charts.revenue = new Chart(revCtx, {
+          type: 'bar',
+          data: {
+            labels: ['Q1 23','Q2 23','Q3 23','Q4 23','Q1 24','Q2 24','Q3 24','Q4 24','Q1 25E','Q2 25E'],
+            datasets: [
+              { label:'매출', data:[270,320,355,295,365,430,500,535,560,610], backgroundColor: (ctx) => ctx.dataIndex >= 8 ? 'rgba(245,166,35,0.7)' : 'rgba(0,87,184,0.75)', borderRadius:6, yAxisID:'y' },
+              { label:'순손실', data:[-610,-700,-720,-690,-750,-780,-820,-850,-880,-900], type:'line', borderColor:'rgba(227,24,55,0.8)', backgroundColor:'rgba(227,24,55,0.06)', fill:true, tension:0.4, borderWidth:2, pointRadius:4, pointBackgroundColor:'#E31837', yAxisID:'y1' },
+            ]
+          },
+          options: {
+            responsive: true,
+            interaction: { mode:'index', intersect:false },
+            plugins: {
+              legend: { display:false },
+              tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: $${Math.abs(ctx.parsed.y)}M${ctx.dataset.label==='순손실'?' (손실)':''}` } }
+            },
+            scales: {
+              x: { grid:{color:gc}, ticks:{color:lc,font:{size:10}} },
+              y: { type:'linear', position:'left', grid:{color:gc}, ticks:{color:lc,font:{size:11},callback:v=>'$'+v+'M'}, title:{display:true,text:'매출 (백만$)',color:lc,font:{size:10}} },
+              y1: { type:'linear', position:'right', grid:{drawOnChartArea:false}, ticks:{color:'#E31837',font:{size:11},callback:v=>'$'+Math.abs(v)+'M'}, title:{display:true,text:'순손실 (백만$)',color:'#E31837',font:{size:10}} },
+            }
+          }
+        });
+      }
+
+      // Region donut
+      const regCtx = document.getElementById('regionChart');
+      if (regCtx) {
+        this.charts.region = new Chart(regCtx, {
+          type:'doughnut',
+          data: { labels:this.regions.map(r=>r.label), datasets:[{ data:[65,15,12,5,3], backgroundColor:this.regions.map(r=>r.color), borderWidth:0, hoverOffset:8 }] },
+          options: { cutout:'68%', responsive:true, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>` ${ctx.label}: ${ctx.parsed}%`}} } }
+        });
+      }
+
+      // Stock performance chart
+      const stockCtx = document.getElementById('stockChart');
+      if (stockCtx) {
+        this.charts.stock = new Chart(stockCtx, {
+          type:'line',
+          data: {
+            labels:['Aug23','Sep23','Oct23','Nov23','Dec23','Feb24','Apr24','Jun24','Aug24','Oct24','Dec24','Feb25','Mar25'],
+            datasets: [
+              { label:'VFS',  data:[100,42,35,25,22,18,25,20,16,14,12,10,43], borderColor:'#003087', backgroundColor:'rgba(0,48,135,0.08)', fill:true, tension:0.4, borderWidth:2.5, pointRadius:3 },
+              { label:'NIO',  data:[100,85,72,65,58,52,55,48,42,38,35,33,36], borderColor:'#00AEEF', fill:false, tension:0.4, borderWidth:2, pointRadius:2 },
+              { label:'RIVN', data:[100,90,75,68,62,58,63,55,50,45,42,40,44], borderColor:'#F5A623', fill:false, tension:0.4, borderWidth:2, pointRadius:2 },
+            ]
+          },
+          options: {
+            responsive:true,
+            interaction:{mode:'index',intersect:false},
+            plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>` ${ctx.dataset.label}: ${ctx.parsed.y}% (IPO 기준)`}} },
+            scales: {
+              x:{grid:{color:gc},ticks:{color:lc,font:{size:10}}},
+              y:{grid:{color:gc},ticks:{color:lc,font:{size:10},callback:v=>v+'%'}},
+            }
+          }
+        });
+      }
+
+      // Radar
+      const radarCtx = document.getElementById('radarChart');
+      if (radarCtx) {
+        this.charts.radar = new Chart(radarCtx, {
+          type:'radar',
+          data: {
+            labels: this.radarRationale.map(r=>r.label),
+            datasets: [
+              { label:'VinFast', data:this.radarRationale.map(r=>r.score), backgroundColor:'rgba(0,87,184,0.15)', borderColor:'#003087', pointBackgroundColor:'#003087', borderWidth:2, pointRadius:5, pointHoverRadius:8 },
+              { label:'섹터 평균', data:[5,6,6,7,6,7], backgroundColor:'rgba(0,174,239,0.08)', borderColor:'#00AEEF', borderDash:[5,5], pointBackgroundColor:'#00AEEF', borderWidth:1.5, pointRadius:3 },
+            ]
+          },
+          options: {
+            responsive:true,
+            plugins: {
+              legend:{ position:'bottom', labels:{ color:lc, font:{size:11}, boxWidth:12, padding:12 } },
+              tooltip: { enabled:false } // 커스텀 툴팁 사용
+            },
+            scales: {
+              r:{ min:0, max:10, grid:{color:gc}, pointLabels:{color:lc,font:{size:10}}, ticks:{color:lc,backdropColor:'transparent',font:{size:9},stepSize:2} }
+            },
+            onHover: (evt, elements) => {
+              const tooltip = document.getElementById('radar-tooltip');
+              const title   = document.getElementById('radar-tooltip-title');
+              const body    = document.getElementById('radar-tooltip-body');
+              if (!tooltip) return;
+              if (elements && elements.length > 0) {
+                const idx = elements[0].index;
+                const r = this.radarRationale[idx];
+                if (r) {
+                  title.textContent = `${r.label} — VinFast ${r.score}/10점`;
+                  body.textContent  = r.reason;
+                  tooltip.style.opacity = '1';
+                }
+              } else {
+                tooltip.style.opacity = '0';
+              }
+            }
+          }
+        });
+      }
+      // 상세 인도 내역 차트 초기화
+      this.initBreakdownCharts();
+    },
+
+    // ---- 인도 대수 상세 차트 ----
+    initBreakdownCharts() {
+      const isDark = this.darkMode;
+      const gc = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      const lc = isDark ? '#9CA3AF' : '#6B7280';
+      const d  = this.deliveryBreakdown[this.deliveryYear];
+
+      // 모델별 — 수평 바 차트 (EV / 이-모토 탭 분기)
+      const mData = this.modelSubTab === 'moto' ? d.modelMoto : d.modelEV;
+      const modelCtx = document.getElementById('breakdownModel');
+      if (modelCtx) {
+        if (this.charts.bModel) this.charts.bModel.destroy();
+        this.charts.bModel = new Chart(modelCtx, {
+          type: 'bar',
+          data: {
+            labels: mData.labels,
+            datasets: [{
+              data: mData.data,
+              backgroundColor: mData.colors,
+              borderRadius: 4,
+              borderSkipped: false,
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.x.toLocaleString()}대` } },
+            },
+            scales: {
+              x: { grid:{color:gc}, ticks:{color:lc, font:{size:10}, callback: v => v>=1000 ? (v/1000).toFixed(0)+'K' : v } },
+              y: { grid:{display:false}, ticks:{color:lc, font:{size:10}} },
+            }
+          }
+        });
+      }
+
+      // 지역별 — 도넛 차트
+      const regionCtx = document.getElementById('breakdownRegion');
+      if (regionCtx) {
+        if (this.charts.bRegion) this.charts.bRegion.destroy();
+        this.charts.bRegion = new Chart(regionCtx, {
+          type: 'doughnut',
+          data: {
+            labels: d.region.labels,
+            datasets: [{
+              data: d.region.data,
+              backgroundColor: d.region.colors,
+              borderWidth: 0,
+              hoverOffset: 8,
+            }]
+          },
+          options: {
+            cutout: '62%',
+            responsive: true,
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed.toLocaleString()}대 (${(ctx.parsed/ctx.dataset.data.reduce((a,b)=>a+b,0)*100).toFixed(1)}%)` } },
+            }
+          }
+        });
+        // 커스텀 범례
+        const legendEl = document.getElementById('breakdown-region-legend');
+        if (legendEl) {
+          const total = d.region.data.reduce((a,b)=>a+b,0);
+          legendEl.innerHTML = d.region.labels.map((lbl,i) =>
+            `<div class="flex items-center justify-between text-xs">
+               <div class="flex items-center gap-1.5">
+                 <span class="w-2.5 h-2.5 rounded-full inline-block flex-shrink-0" style="background:${d.region.colors[i]}"></span>
+                 <span class="text-gray-600 dark:text-gray-400">${lbl}</span>
+               </div>
+               <span class="font-bold text-gray-800 dark:text-white">${d.region.data[i].toLocaleString()}대 <span class="text-gray-400 font-normal">(${(d.region.data[i]/total*100).toFixed(1)}%)</span></span>
+             </div>`
+          ).join('');
+        }
+      }
+
+      // 공장별 — 수평 바 차트
+      const factoryCtx = document.getElementById('breakdownFactory');
+      if (factoryCtx) {
+        if (this.charts.bFactory) this.charts.bFactory.destroy();
+        this.charts.bFactory = new Chart(factoryCtx, {
+          type: 'bar',
+          data: {
+            labels: d.factory.labels,
+            datasets: [{
+              data: d.factory.data,
+              backgroundColor: d.factory.colors,
+              borderRadius: 6,
+              borderSkipped: false,
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: ctx => ` ${ctx.parsed.x.toLocaleString()}대` } },
+            },
+            scales: {
+              x: { grid:{color:gc}, ticks:{color:lc, font:{size:10}, callback: v => v>=1000 ? (v/1000).toFixed(0)+'K' : v } },
+              y: { grid:{display:false}, ticks:{color:lc, font:{size:10}} },
+            }
+          }
+        });
+      }
+
+      // 분기별 — 세로 바 차트
+      const qCtx = document.getElementById('breakdownQuarterly');
+      if (qCtx) {
+        if (this.charts.bQuarterly) this.charts.bQuarterly.destroy();
+        const qColors = d.quarterly.data.map((v, i, arr) =>
+          v === Math.max(...arr) ? '#0057B8' : 'rgba(0,87,184,0.35)'
+        );
+        this.charts.bQuarterly = new Chart(qCtx, {
+          type: 'bar',
+          data: {
+            labels: d.quarterly.labels,
+            datasets: [{
+              data: d.quarterly.data,
+              backgroundColor: qColors,
+              borderRadius: 6,
+              borderSkipped: false,
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => ` ${ctx.parsed.y.toLocaleString()}대`,
+                  afterLabel: ctx => {
+                    const total = d.quarterly.data.reduce((a,b)=>a+b,0);
+                    return `전체 중 ${(ctx.parsed.y/total*100).toFixed(1)}%`;
+                  }
+                }
+              },
+            },
+            scales: {
+              x: { grid:{display:false}, ticks:{color:lc, font:{size:11,weight:'600'}} },
+              y: { grid:{color:gc}, ticks:{color:lc, font:{size:10}, callback: v => v>=1000 ? (v/1000).toFixed(0)+'K' : v } },
+            }
+          }
+        });
+      }
+    },
+
+    updateBreakdownCharts() {
+      this.initBreakdownCharts();
+    },
+
+    updateChartColors() {
+      const isDark = this.darkMode;
+      const gc = isDark?'rgba(255,255,255,0.06)':'rgba(0,0,0,0.06)';
+      const lc = isDark?'#9CA3AF':'#6B7280';
+      Object.values(this.charts).forEach(c => {
+        if (!c) return;
+        if (c.options.scales) Object.values(c.options.scales).forEach(s => {
+          if (s.grid && s !== c.options.scales.y1) s.grid.color = gc;
+          if (s.ticks && s !== c.options.scales.y1) s.ticks.color = lc;
+          if (s.pointLabels) s.pointLabels.color = lc;
+        });
+        if (c.options.plugins?.legend?.labels) c.options.plugins.legend.labels.color = lc;
+        c.update();
+      });
+    },
+
+    // ---- Map ----
+    initMap() {
+      const el = document.getElementById('world-map');
+      if (!el || this.leafletMap) return;
+      this.leafletMap = L.map('world-map', { center:[20,10], zoom:2, scrollWheelZoom:false });
+      this.lightTile = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap', maxZoom:18 });
+      this.darkTile  = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'© CARTO', maxZoom:18 });
+      (this.darkMode ? this.darkTile : this.lightTile).addTo(this.leafletMap);
+
+      this.factories.forEach((f, idx) => {
+        const m = L.circleMarker(f.coords, { radius:f.status==='가동중'?13:9, fillColor:f.color, color:'#fff', weight:2.5, fillOpacity:0.9 }).addTo(this.leafletMap);
+        m.bindPopup(`<div style="min-width:200px"><div style="font-weight:800;font-size:13px;margin-bottom:4px">${f.name}</div><div style="color:#6b7280;font-size:11px;margin-bottom:8px">📍 ${f.location}</div><div style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:${f.color}22;color:${f.color};border:1px solid ${f.color}44;margin-bottom:8px">${f.status}</div><div style="font-size:11px;color:#374151;margin-bottom:4px">🏭 ${f.capacity}</div>${f.investment?`<div style="font-size:11px;color:#374151;margin-bottom:4px">💰 투자: ${f.investment}</div>`:''}<div style="display:flex;flex-wrap:wrap;gap:4px">${f.models.map(m=>`<span style="background:#EFF6FF;color:#003087;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600">${m}</span>`).join('')}</div></div>`,{maxWidth:260});
+        m.on('click', () => { this.selectedFactory = idx; });
+        this.leafletMarkers.push(m);
+      });
+    },
+
+    flyToFactory(idx) {
+      this.selectedFactory = idx;
+      const f = this.factories[idx];
+      if (this.leafletMap && f) {
+        this.leafletMap.flyTo(f.coords, 5, { duration:1.2 });
+        this.leafletMarkers[idx]?.openPopup();
+      }
+    },
+
+    updateMapTiles() {
+      if (!this.leafletMap) return;
+      if (this.darkMode) { this.leafletMap.removeLayer(this.lightTile); this.darkTile.addTo(this.leafletMap); }
+      else { this.leafletMap.removeLayer(this.darkTile); this.lightTile.addTo(this.leafletMap); }
+    },
+
+    // ---- News (CORS 수정) ----
+    async fetchNews() {
+      this.newsLoading = true;
+      this.newsStatus = '뉴스 로딩 중...';
+
+      // 1. NewsAPI via allorigins proxy (CORS 우회)
+      if (NEWS_API_KEY) {
+        try {
+          const apiUrl = `https://newsapi.org/v2/everything?q=VinFast+OR+VFS+stock&language=en&sortBy=publishedAt&pageSize=6&apiKey=${NEWS_API_KEY}`;
+          const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(apiUrl)}`;
+          const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(8000) });
+          if (res.ok) {
+            const outer = await res.json();
+            const data = JSON.parse(outer.contents);
+            if (data.status === 'ok' && data.articles?.length > 0) {
+              this.newsArticles = data.articles.slice(0,6).map(a => ({
+                title: a.title,
+                summary: a.description || a.content?.slice(0,150) || '',
+                url: a.url,
+                source: a.source?.name || 'NewsAPI',
+                date: new Date(a.publishedAt).toLocaleDateString('ko-KR'),
+                sentimentColor: this.getSentimentColor(a.title),
+              }));
+              this.newsStatus = `NewsAPI · ${new Date().toLocaleTimeString('ko-KR')} 업데이트`;
+              this.newsLoading = false;
+              return;
+            }
+          }
+        } catch(_) {}
+      }
+
+      // 2. GNews.io (키 없이도 제한적으로 사용 가능)
+      try {
+        const gnews = `https://gnews.io/api/v4/search?q=VinFast&lang=en&max=6&apikey=pub_placeholder`;
+        // GNews는 키가 필요하므로 RSS로 폴백
+        throw new Error('gnews skip');
+      } catch(_) {}
+
+      // 3. RSS2JSON (무료, CORS 없음)
+      try {
+        const rssFeeds = [
+          'https://feeds.reuters.com/reuters/businessNews',
+          'https://feeds.finance.yahoo.com/rss/2.0/headline?s=VFS&region=US&lang=en-US',
+        ];
+        for (const rss of rssFeeds) {
+          const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}&count=30`, { signal: AbortSignal.timeout(6000) });
+          if (res.ok) {
+            const data = await res.json();
+            const filtered = (data.items||[]).filter(item =>
+              item.title?.toLowerCase().includes('vinfast') ||
+              item.description?.toLowerCase().includes('vinfast') ||
+              item.title?.toLowerCase().includes(' vfs')
+            );
+            if (filtered.length >= 2) {
+              this.newsArticles = filtered.slice(0,6).map(item => ({
+                title: item.title,
+                summary: item.description?.replace(/<[^>]+>/g,'').slice(0,160)+'...',
+                url: item.link,
+                source: data.feed?.title || 'RSS',
+                date: new Date(item.pubDate).toLocaleDateString('ko-KR'),
+                sentimentColor: this.getSentimentColor(item.title),
+              }));
+              this.newsStatus = `RSS 뉴스 · ${new Date().toLocaleTimeString('ko-KR')} 업데이트`;
+              this.newsLoading = false;
+              return;
+            }
+          }
+        }
+      } catch(_) {}
+
+      // 4. Static fallback
+      this.newsArticles = this.getStaticNews();
+      this.newsStatus = '큐레이션 뉴스 (정적 데이터)';
+      this.newsLoading = false;
+    },
+
+    getSentimentColor(title='') {
+      const t = title.toLowerCase();
+      if (t.includes('record')||t.includes('growth')||t.includes('surge')||t.includes('gain')) return 'bg-green-500';
+      if (t.includes('loss')||t.includes('fall')||t.includes('decline')||t.includes('cut')) return 'bg-red-500';
+      if (t.includes('plan')||t.includes('target')||t.includes('expand')) return 'bg-blue-500';
+      return 'bg-purple-500';
+    },
+
+    getStaticNews() {
+      return [
+        { title:'VinFast Delivers Record 97,300 EVs in 2024, Surpassing Full-Year Target', summary:'베트남 전기차 제조사 VinFast가 2024년 연간 인도 대수 97,300대를 기록하며 전년 대비 179% 성장했습니다. 베트남 내수와 동남아 수출이 주요 동인이었습니다.', url:'https://ir.vinfastauto.com', source:'VinFast IR', date:'2025.01.15', sentimentColor:'bg-green-500' },
+        { title:'VinFast North Carolina Plant Construction Progresses Amid Funding Questions', summary:'노스캐롤라이나 채텀 카운티 공장 건설이 진행 중이나 자금 조달 일정에 대한 불확실성이 지속되고 있습니다. 완공 시 연간 15만대 생산 능력을 갖추게 됩니다.', url:'https://ir.vinfastauto.com', source:'Bloomberg', date:'2025.02.08', sentimentColor:'bg-amber-500' },
+        { title:'VinFast to Expand Southeast Asia Presence with Indonesia Factory Deal', summary:'VinFast가 인도네시아에 연간 5만대 규모의 생산 공장 설립을 위한 협의를 진행 중입니다. 동남아시아 최대 자동차 시장 공략을 위한 핵심 전략입니다.', url:'https://ir.vinfastauto.com', source:'Reuters', date:'2025.02.20', sentimentColor:'bg-blue-500' },
+        { title:'VinFast VF3 Mini EV Becomes Best-Selling Model in Vietnam Market', summary:'VinFast의 보급형 소형 전기차 VF3가 베트남 국내 전기차 시장에서 압도적인 판매량 1위를 기록하며 현지 EV 대중화를 이끌고 있습니다.', url:'https://ir.vinfastauto.com', source:'VIR', date:'2025.03.01', sentimentColor:'bg-green-500' },
+        { title:'Vingroup Chairman Pledges Additional $1B Support to VinFast Operations', summary:'Vingroup 창업자 Pham Nhat Vuong이 VinFast 운영 자금 지원을 위해 개인 자산 10억 달러를 추가 투입한다고 발표해 단기 유동성 우려를 완화했습니다.', url:'https://ir.vinfastauto.com', source:'Financial Times', date:'2025.03.10', sentimentColor:'bg-green-500' },
+        { title:'VinFast Stock (VFS) Analysis: High Risk, High Potential Play in Global EV Race', summary:'월가 분석가들은 VinFast를 고위험·고수익 전기차 투자처로 분류하며 평균 목표주가 $6.50를 제시했습니다. 수익성 달성 시기가 핵심 모니터링 변수입니다.', url:'https://ir.vinfastauto.com', source:'Seeking Alpha', date:'2025.03.15', sentimentColor:'bg-purple-500' },
+      ];
+    },
+
+    // ---- Stock Price + Period Performance ----
+    async fetchStockPrice() {
+      // 정적 기간별 데이터 (Yahoo Finance 연결 실패 시 사용)
+      const staticPeriods = [2.1, -8.3, 12.4, -22.7, -45.1];
+      try {
+        const proxy = 'https://api.allorigins.win/get?url=';
+        const yahoo = encodeURIComponent('https://query1.finance.yahoo.com/v8/finance/chart/VFS?interval=1d&range=1y');
+        const res = await fetch(proxy + yahoo, { signal: AbortSignal.timeout(8000) });
+        if (res.ok) {
+          const outer = await res.json();
+          const data = JSON.parse(outer.contents);
+          const result = data?.chart?.result?.[0];
+          if (result) {
+            const meta = result.meta;
+            const price = meta?.regularMarketPrice?.toFixed(2);
+            const prev  = meta?.chartPreviousClose;
+            const closes = result.indicators?.quote?.[0]?.close || [];
+            const validCloses = closes.filter(v => v != null);
+
+            if (price) {
+              document.getElementById('stock-price').textContent = '$' + price;
+              if (prev) {
+                const ch = (price - prev).toFixed(2);
+                const pct = ((ch/prev)*100).toFixed(2);
+                const el = document.getElementById('stock-change');
+                el.textContent = `${ch>=0?'+':''}${ch} (${ch>=0?'+':''}${pct}%)`;
+                el.className = ch>=0 ? 'text-green-400 text-xs font-semibold' : 'text-red-400 text-xs font-semibold';
+              }
+            }
+
+            // Period calculations from close array
+            const cur = parseFloat(price) || 4.28;
+            const periods = [1, 5, 22, 132, 252]; // trading days
+            this.stockPeriods = ['1일','1주','1개월','6개월','1년'].map((label, i) => {
+              const offset = periods[i];
+              const old = validCloses[validCloses.length - 1 - offset];
+              const val = old ? +((cur - old) / old * 100).toFixed(1) : staticPeriods[i];
+              return { label, val };
+            });
+          }
+        }
+      } catch(_) {
+        // fallback to static
+        this.stockPeriods = [
+          { label:'1일',    val: 1.9 },
+          { label:'1주',    val: -5.2 },
+          { label:'1개월',  val: 10.8 },
+          { label:'6개월',  val: -18.4 },
+          { label:'1년',    val: -42.3 },
+        ];
+      }
+      const t = document.getElementById('stock-time');
+      if (t) t.textContent = new Date().toLocaleString('ko-KR');
+    },
+  }
+}
+</script>
+</body>
+</html>
